@@ -16,15 +16,15 @@ const SNACKS = [
 const MEALS = [ { n: '雞腿便當', p: 89 }, { n: '義大利麵', p: 69 }, { n: '滷肉飯', p: 59 } ];
 
 const TYPES = {
-  student: { name: '學生', color: 0x4a90d9, weight: 3, patience: 25, items: [1, 2], meal: 0, mobile: 0.1, member: 0.1, carrier: 0.1,
+  student: { name: '學生', color: 0x4a90d9, weight: 3, patience: 40, items: [1, 2], meal: 0, mobile: 0.1, member: 0.1, carrier: 0.1,
     hi: '我要這些～', angry: '算了不買了' },
-  office: { name: '上班族', color: 0x7b8794, weight: 3, patience: 28, items: [0, 1], meal: 1, mobile: 0.8, member: 0.5, carrier: 0.8,
+  office: { name: '上班族', color: 0x7b8794, weight: 3, patience: 45, items: [0, 1], meal: 1, mobile: 0.8, member: 0.5, carrier: 0.8,
     hi: '結帳，謝謝', angry: '我要遲到了啦！' },
-  uncle: { name: '阿伯', color: 0xa0785a, weight: 2, patience: 45, items: [1, 2], meal: 0, mobile: 0, member: 0.6, carrier: 0,
+  uncle: { name: '阿伯', color: 0xa0785a, weight: 2, patience: 60, items: [1, 2], meal: 0, mobile: 0, member: 0.6, carrier: 0,
     hi: '少年仔，結帳', angry: '現在的年輕人喔…', bill: 1000 },
-  courier: { name: '外送員', color: 0x2fb36d, weight: 2, patience: 16, items: [1, 1], meal: 0, mobile: 1, member: 0, carrier: 0.5,
+  courier: { name: '外送員', color: 0x2fb36d, weight: 2, patience: 28, items: [1, 1], meal: 0, mobile: 1, member: 0, carrier: 0.5,
     hi: '快點快點！', angry: '我的單要超時了！' },
-  karen: { name: '奧客', color: 0xd9534f, weight: 1, patience: 18, items: [1, 2], meal: 0.5, mobile: 0, member: 0.3, carrier: 0.3,
+  karen: { name: '奧客', color: 0xd9534f, weight: 1, patience: 30, items: [1, 2], meal: 0.5, mobile: 0, member: 0.3, carrier: 0.3,
     hi: '動作快一點好不好', angry: '我要客訴你！' },
 };
 const TYPE_KEYS = Object.keys(TYPES);
@@ -182,7 +182,7 @@ class ShiftScene extends Phaser.Scene {
       key, t, items, total, needsMeal, pay: mobile ? 'mobile' : 'cash', bill,
       hasMember: Math.random() < t.member, hasCarrier: Math.random() < t.carrier,
       asked: { member: false, carrier: false }, stage: 'queue', arrived: false,
-      patience: t.patience, maxPatience: t.patience,
+      patience: t.patience, maxPatience: t.patience, waited: 0,
     };
     const body = this.add.rectangle(0, 0, 64, 96, t.color).setStrokeStyle(2, 0x222222);
     const head = this.add.circle(0, -66, 22, 0xf4d6b8).setStrokeStyle(2, 0x222222);
@@ -210,6 +210,8 @@ class ShiftScene extends Phaser.Scene {
 
   presentCustomer(c) {
     c.arrived = true; c.stage = 'items';
+    // 輪到他時，耐心至少回到 6 成：排隊等久只影響「會不會中途離開」，不會讓櫃台前直接爆掉
+    c.patience = Math.max(c.patience, c.maxPatience * 0.6); this.paintBar(c);
     this.say(c, c.needsMeal ? '結帳，便當幫我微波' : c.t.hi);
     this.itemBoxes.forEach(b => b.destroy()); this.itemBoxes = [];
     c.items.forEach((it, i) => {
@@ -297,6 +299,8 @@ class ShiftScene extends Phaser.Scene {
 
   completePayment(c) {
     this.sales += c.total; Sfx.cash();
+    // 結帳順利 → 後面排隊的人鬆一口氣，耐心回一點（讓失誤後救得回來）
+    this.queue.forEach(q => { if (q !== c) { q.patience = Math.min(q.maxPatience, q.patience + 4); this.paintBar(q); } });
     this.float(`+$${c.total}`, 560, 360, '#9be29b');
     let forgot = null;
     if (c.hasCarrier && !c.asked.carrier) forgot = '欸？你沒問我載具！';
@@ -398,7 +402,13 @@ class ShiftScene extends Phaser.Scene {
     // 耐心
     for (const c of [...this.queue]) {
       if (c.stage === 'gone' || c.stage === 'resolving') continue;
-      c.patience -= dt * (c === this.queue[0] && c.arrived ? 1 : 0.4);
+      if (c === this.queue[0] && c.arrived) c.patience -= dt;
+      else {
+        // 排隊：前 10 秒不扣，之後依排在第幾位慢慢扣（越後面越慢）
+        c.waited += dt;
+        const pos = this.queue.indexOf(c);
+        if (c.waited > 10) c.patience -= dt * 0.35 / Math.max(1, pos);
+      }
       this.paintBar(c);
       if (c.patience <= 0) this.angry(c);
     }
