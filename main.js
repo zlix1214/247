@@ -1,12 +1,17 @@
-// 超商店員模擬器：第 1 週方塊原型
-// 結構：BootScene（標題）→ ShiftScene（一班 3 分鐘）→ 結算畫面（同一個 scene 內的覆蓋層）
+// 超商店員模擬器：方塊原型（第 2 輪）
+// 結構：BootScene（標題）→ ShiftScene（一班；正式模式 3 分鐘，練習模式不限時）→ 結算畫面（同一個 scene 內的覆蓋層）
 {
 const W = 960, H = 540;
 const FONT = '"Noto Sans TC","Microsoft JhengHei","PingFang TC","WenQuanYi Zen Hei",sans-serif';
 const SHIFT_SECONDS = 180;      // 一班的長度（真實秒數）
 const TARGET_SALES = 1500;      // 營業額目標
-const MICRO_SECONDS = 10;       // 微波時間
 const MAX_QUEUE = 5;            // 排隊上限
+
+// 會自己跑的機器：微波爐、咖啡機
+const MACHINES = {
+  micro:  { name: '微波爐', seconds: 10, verb: '微波', y: 228, pickupX: 185, key: 'D', takeKey: 'E', ask: '幫我微波～' },
+  coffee: { name: '咖啡機', seconds: 8,  verb: '咖啡', y: 112, pickupX: 255, key: 'F', takeKey: 'R', ask: '咖啡好了叫我～' },
+};
 
 // ---------- 資料：商品與客人 ----------
 const SNACKS = [
@@ -14,17 +19,18 @@ const SNACKS = [
   { n: '洋芋片', p: 35 }, { n: '泡麵', p: 39 }, { n: '鮮奶', p: 45 }, { n: '口香糖', p: 25 },
 ];
 const MEALS = [ { n: '雞腿便當', p: 89 }, { n: '義大利麵', p: 69 }, { n: '滷肉飯', p: 59 } ];
+const COFFEES = [ { n: '熱拿鐵', p: 55 }, { n: '冰美式', p: 45 } ];
 
 const TYPES = {
-  student: { name: '學生', color: 0x4a90d9, weight: 3, patience: 40, items: [1, 2], meal: 0, mobile: 0.1, member: 0.1, carrier: 0.1,
+  student: { name: '學生', color: 0x4a90d9, weight: 3, patience: 40, items: [1, 2], meal: 0, coffee: 0.15, mobile: 0.1, member: 0.1, carrier: 0.1,
     hi: '我要這些～', angry: '算了不買了' },
-  office: { name: '上班族', color: 0x7b8794, weight: 3, patience: 45, items: [0, 1], meal: 1, mobile: 0.8, member: 0.5, carrier: 0.8,
+  office: { name: '上班族', color: 0x7b8794, weight: 3, patience: 45, items: [0, 1], meal: 0.5, coffee: 0.7, mobile: 0.8, member: 0.5, carrier: 0.8,
     hi: '結帳，謝謝', angry: '我要遲到了啦！' },
-  uncle: { name: '阿伯', color: 0xa0785a, weight: 2, patience: 60, items: [1, 2], meal: 0, mobile: 0, member: 0.6, carrier: 0,
+  uncle: { name: '阿伯', color: 0xa0785a, weight: 2, patience: 60, items: [1, 2], meal: 0, coffee: 0.25, mobile: 0, member: 0.6, carrier: 0,
     hi: '少年仔，結帳', angry: '現在的年輕人喔…', bill: 1000 },
-  courier: { name: '外送員', color: 0x2fb36d, weight: 2, patience: 28, items: [1, 1], meal: 0, mobile: 1, member: 0, carrier: 0.5,
+  courier: { name: '外送員', color: 0x2fb36d, weight: 2, patience: 28, items: [1, 1], meal: 0, coffee: 0, mobile: 1, member: 0, carrier: 0.5,
     hi: '快點快點！', angry: '我的單要超時了！' },
-  karen: { name: '奧客', color: 0xd9534f, weight: 1, patience: 30, items: [1, 2], meal: 0.5, mobile: 0, member: 0.3, carrier: 0.3,
+  karen: { name: '奧客', color: 0xd9534f, weight: 1, patience: 30, items: [1, 2], meal: 0.5, coffee: 0.3, mobile: 0, member: 0.3, carrier: 0.3,
     hi: '動作快一點好不好', angry: '我要客訴你！' },
 };
 const TYPE_KEYS = Object.keys(TYPES);
@@ -56,22 +62,23 @@ const Sfx = {
   ding() { this.tone(1568, 0.5, 'sine', 0.1); this.tone(2093, 0.6, 'sine', 0.06, 0.05); },
   bad() { this.tone(180, 0.25, 'sawtooth', 0.05); },
   coin() { this.tone(2400, 0.05, 'triangle', 0.05); },
+  combo(n) { for (let i = 0; i < 3; i++) this.tone(880 + n * 40 + i * 220, 0.08, 'triangle', 0.06, i * 0.06); },
   babble(pitch = 1) { // 小小兵式的嘰哩咕嚕
     const n = randInt(3, 6);
     for (let i = 0; i < n; i++) this.tone(rand(380, 720) * pitch, 0.06, 'square', 0.035, i * 0.07);
   },
 };
 
-// ---------- 小工具：按鈕 ----------
-function makeButton(scene, x, y, w, h, label, onClick, color = 0xf2c14e) {
+// ---------- 小工具：按鈕（label 後面的 [X] 是鍵盤快捷鍵） ----------
+function makeButton(scene, x, y, w, h, label, onClick, color = 0xf2c14e, size = 16) {
   const bg = scene.add.rectangle(0, 0, w, h, color).setStrokeStyle(2, 0x2b2b2b);
-  const tx = scene.add.text(0, 0, label, { fontFamily: FONT, fontSize: '17px', color: '#1d1d1d', fontStyle: 'bold' }).setOrigin(0.5);
+  const tx = scene.add.text(0, 0, label, { fontFamily: FONT, fontSize: `${size}px`, color: '#1d1d1d', fontStyle: 'bold', align: 'center' }).setOrigin(0.5);
   const btn = scene.add.container(x, y, [bg, tx]).setSize(w, h);
   btn.setInteractive({ useHandCursor: true });
   btn.enabled = true;
-  btn.on('pointerdown', () => { if (btn.enabled) { scene.tweens.add({ targets: btn, scale: 0.94, duration: 60, yoyo: true }); onClick(); } });
+  btn.press = () => { if (!btn.enabled || !btn.visible) return false; scene.tweens.add({ targets: btn, scale: 0.94, duration: 60, yoyo: true }); onClick(); return true; };
+  btn.on('pointerdown', btn.press);
   btn.setEnabled = on => { btn.enabled = on; btn.setAlpha(on ? 1 : 0.35); };
-  btn.setLabel = s => tx.setText(s);
   return btn;
 }
 
@@ -81,18 +88,22 @@ class BootScene extends Phaser.Scene {
   create() {
     const boot = document.getElementById('boot'); if (boot) boot.remove();
     this.add.rectangle(W / 2, H / 2, W, H, 0x1d2a24);
-    this.add.text(W / 2, 90, '超商店員模擬器', { fontFamily: FONT, fontSize: '46px', color: '#f2c14e', fontStyle: 'bold' }).setOrigin(0.5);
-    this.add.text(W / 2, 140, '方塊原型 · 第 1 週', { fontFamily: FONT, fontSize: '18px', color: '#bcd3c4' }).setOrigin(0.5);
+    this.add.text(W / 2, 70, '超商店員模擬器', { fontFamily: FONT, fontSize: '44px', color: '#f2c14e', fontStyle: 'bold' }).setOrigin(0.5);
+    this.add.text(W / 2, 115, '方塊原型 · 第 2 輪', { fontFamily: FONT, fontSize: '17px', color: '#bcd3c4' }).setOrigin(0.5);
     const how = [
-      '1. 點櫃台上的商品，逐一「嗶」條碼',
-      '2. 看客人說要付現金還是手機，按對的按鈕',
+      '1. 點商品（或按空白鍵）嗶條碼',
+      '2. 看客人要付現金還是手機，按對的按鈕',
       '3. 付現金要從錢櫃找零，找完按「找零完成」',
-      '4. 記得在結帳前問「會員」和「載具」',
-      '5. 便當要微波：結完帳按「微波」，好了點微波爐拿給客人',
-      `一班 ${SHIFT_SECONDS / 60} 分鐘，營業額達到 $${TARGET_SALES} 就過關`,
+      '4. 結帳前記得問「會員」和「載具」',
+      '5. 便當要微波、咖啡要煮：結完帳放進機器，好了再拿給客人',
+      '6. 連續完美服務會有連擊和小費',
+      '每個按鈕上的 [ ] 是鍵盤快捷鍵，可以完全不用滑鼠',
     ];
-    this.add.text(W / 2, 290, how.join('\n'), { fontFamily: FONT, fontSize: '19px', color: '#f3f1e8', lineSpacing: 10 }).setOrigin(0.5);
-    makeButton(this, W / 2, 460, 220, 56, '開始上班', () => { Sfx.init(); this.scene.start('shift'); });
+    this.add.text(W / 2, 265, how.join('\n'), { fontFamily: FONT, fontSize: '18px', color: '#f3f1e8', lineSpacing: 9 }).setOrigin(0.5);
+    const go = practice => { Sfx.init(); this.scene.start('shift', { practice }); };
+    const b1 = makeButton(this, W / 2 - 140, 450, 240, 56, `開始上班（${SHIFT_SECONDS / 60} 分鐘）[Enter]`, () => go(false), 0xf2c14e, 17);
+    const b2 = makeButton(this, W / 2 + 140, 450, 240, 56, '練習模式（不限時）[P]', () => go(true), 0xbfe3f2, 17);
+    this.input.keyboard.on('keydown', e => { if (e.code === 'Enter') b1.press(); if (e.code === 'KeyP') b2.press(); });
   }
 }
 
@@ -100,15 +111,20 @@ class BootScene extends Phaser.Scene {
 class ShiftScene extends Phaser.Scene {
   constructor() { super('shift'); }
 
+  init(data) { this.practice = !!(data && data.practice); }
+
   create() {
-    this.elapsed = 0; this.sales = 0; this.rating = 5; this.served = 0; this.angryCount = 0; this.lost = 0;
-    this.queue = []; this.pickup = null; this.itemBoxes = []; this.given = 0; this.running = true;
+    this.elapsed = 0; this.sales = 0; this.tips = 0; this.rating = 5; this.served = 0; this.angryCount = 0; this.lost = 0;
+    this.combo = 0; this.bestCombo = 0;
+    this.queue = []; this.itemBoxes = []; this.given = 0; this.running = true;
     this.nextSpawn = 1.5; this.uiTick = 0;
-    this.micro = { busy: false, done: false, left: 0, food: '' };
+    this.machines = {};
+    for (const k of Object.keys(MACHINES)) this.machines[k] = { busy: false, done: false, left: 0, food: '', owner: null };
 
     this.drawStore();
     this.drawHud();
     this.drawWorkspace();
+    this.bindKeys();
     this.refreshUI();
   }
 
@@ -119,32 +135,39 @@ class ShiftScene extends Phaser.Scene {
     this.add.rectangle(W / 2, 420, W, 236, 0x3d4f46);            // 櫃台內側工作區
     this.add.rectangle(925, 190, 60, 180, 0x9fc5b0).setStrokeStyle(3, 0x5e7d6c); // 自動門
     this.add.text(925, 92, '門口', { fontFamily: FONT, fontSize: '14px', color: '#3d4f46' }).setOrigin(0.5);
-    // 微波爐
-    this.microBox = this.add.rectangle(85, 225, 130, 90, 0x555c66).setStrokeStyle(3, 0x22262b).setInteractive({ useHandCursor: true });
-    this.add.rectangle(70, 225, 86, 60, 0x1f2328);
-    this.microText = this.add.text(70, 225, '空', { fontFamily: FONT, fontSize: '15px', color: '#9be29b', align: 'center' }).setOrigin(0.5);
-    this.add.text(85, 168, '微波爐', { fontFamily: FONT, fontSize: '14px', color: '#3d4f46' }).setOrigin(0.5);
-    this.microBar = this.add.rectangle(25, 262, 0, 6, 0x9be29b).setOrigin(0, 0.5);
-    this.microBox.on('pointerdown', () => this.takeFromMicro());
+    for (const [k, m] of Object.entries(MACHINES)) {
+      const box = this.add.rectangle(85, m.y, 130, 84, k === 'micro' ? 0x555c66 : 0x7a4a2e).setStrokeStyle(3, 0x22262b).setInteractive({ useHandCursor: true });
+      this.add.rectangle(75, m.y - 2, 96, 56, 0x1f2328);
+      const text = this.add.text(75, m.y - 2, '空', { fontFamily: FONT, fontSize: '14px', color: '#9be29b', align: 'center' }).setOrigin(0.5);
+      this.add.text(85, m.y - 52, `${m.name}（取出 [${m.takeKey}]）`, { fontFamily: FONT, fontSize: '13px', color: '#3d4f46' }).setOrigin(0.5);
+      const bar = this.add.rectangle(25, m.y + 33, 0, 6, 0x9be29b).setOrigin(0, 0.5);
+      box.on('pointerdown', () => this.takeFromMachine(k));
+      Object.assign(this.machines[k], { box, text, bar });
+    }
   }
 
   drawHud() {
     this.add.rectangle(W / 2, 20, W, 40, 0x1d2a24);
-    const st = { fontFamily: FONT, fontSize: '18px', color: '#f3f1e8' };
+    const st = { fontFamily: FONT, fontSize: '17px', color: '#f3f1e8' };
     this.clockText = this.add.text(16, 10, '', st);
-    this.salesText = this.add.text(W / 2, 10, '', st).setOrigin(0.5, 0);
+    this.salesText = this.add.text(W / 2 - 40, 10, '', st).setOrigin(0.5, 0);
+    this.comboText = this.add.text(W - 200, 10, '', { ...st, color: '#f2c14e' }).setOrigin(1, 0);
     this.ratingText = this.add.text(W - 16, 10, '', st).setOrigin(1, 0);
+    if (this.practice) {
+      this.btnEnd = makeButton(this, W - 70, 62, 120, 32, '下班結算 [Esc]', () => this.endShift(), 0xf2b8b8, 14);
+    }
   }
 
   drawWorkspace() {
     const lab = { fontFamily: FONT, fontSize: '13px', color: '#bcd3c4' };
-    this.add.text(20, 308, '櫃台上的商品（點一下＝嗶條碼）', lab);
-    // 問句與付款按鈕
-    this.btnMember = makeButton(this, 75, 470, 120, 42, '問會員', () => this.ask('member'), 0xbfe3f2);
-    this.btnCarrier = makeButton(this, 205, 470, 120, 42, '問載具', () => this.ask('carrier'), 0xbfe3f2);
-    this.btnCash = makeButton(this, 75, 518, 120, 40, '收現金', () => this.takeCash());
-    this.btnMobile = makeButton(this, 205, 518, 120, 40, '掃手機付款', () => this.takeMobile());
-    this.btnMicro = makeButton(this, 340, 494, 120, 88, '微波', () => this.startMicro(), 0xf0a868);
+    this.add.text(20, 308, '櫃台上的商品（點一下或按 [空白鍵]＝嗶條碼）', lab);
+    // 問句、付款、機器按鈕
+    this.btnMember = makeButton(this, 75, 470, 120, 42, '問會員 [Q]', () => this.ask('member'), 0xbfe3f2);
+    this.btnCarrier = makeButton(this, 205, 470, 120, 42, '問載具 [W]', () => this.ask('carrier'), 0xbfe3f2);
+    this.btnCash = makeButton(this, 75, 518, 120, 40, '收現金 [A]', () => this.takeCash());
+    this.btnMobile = makeButton(this, 205, 518, 120, 40, '掃手機 [S]', () => this.takeMobile());
+    this.btnMicro = makeButton(this, 340, 470, 120, 42, '微波 [D]', () => this.startMachine('micro'), 0xf0a868);
+    this.btnCoffee = makeButton(this, 340, 518, 120, 40, '煮咖啡 [F]', () => this.startMachine('coffee'), 0xd9a77a);
 
     // 收銀機螢幕
     this.add.rectangle(560, 420, 190, 190, 0x14201a).setStrokeStyle(3, 0x0b120e);
@@ -152,16 +175,35 @@ class ShiftScene extends Phaser.Scene {
     this.regText = this.add.text(475, 350, '', { fontFamily: FONT, fontSize: '17px', color: '#9be29b', lineSpacing: 6 });
 
     // 奧客爭議按鈕（平常隱藏）
-    this.btnRefuse = makeButton(this, 560, 452, 175, 38, '他給的是 500', () => this.resolveDispute(false), 0xbfe3f2).setVisible(false);
-    this.btnGiveIn = makeButton(this, 560, 498, 175, 38, '好啦補給你', () => this.resolveDispute(true), 0xf2b8b8).setVisible(false);
+    this.btnRefuse = makeButton(this, 560, 452, 175, 38, '他給的是 500 [1]', () => this.resolveDispute(false), 0xbfe3f2).setVisible(false);
+    this.btnGiveIn = makeButton(this, 560, 498, 175, 38, '好啦補給你 [2]', () => this.resolveDispute(true), 0xf2b8b8).setVisible(false);
 
     // 錢櫃
-    this.add.text(680, 330, '錢櫃（點鈔票或硬幣找零）', lab);
-    const denoms = [500, 100, 50, 10, 5, 1];
-    this.denomBtns = denoms.map((d, i) => makeButton(this, 720 + (i % 3) * 78, 375 + Math.floor(i / 3) * 52, 70, 44, `$${d}`,
-      () => this.addChange(d), d >= 100 ? 0xa7d4a0 : 0xd9d2b8));
-    this.btnClear = makeButton(this, 735, 500, 100, 40, '清除', () => { this.given = 0; Sfx.coin(); this.refreshUI(); }, 0xd9d2b8);
-    this.btnDone = makeButton(this, 860, 500, 140, 40, '找零完成', () => this.finishChange());
+    this.add.text(680, 330, '錢櫃（點鈔票／硬幣找零）', lab);
+    const denoms = [[500, 'Z'], [100, 'X'], [50, 'C'], [10, 'V'], [5, 'B'], [1, 'N']];
+    this.denomBtns = denoms.map(([d, k], i) => makeButton(this, 720 + (i % 3) * 78, 375 + Math.floor(i / 3) * 52, 70, 44, `$${d}\n[${k}]`,
+      () => this.addChange(d), d >= 100 ? 0xa7d4a0 : 0xd9d2b8, 14));
+    this.btnClear = makeButton(this, 735, 500, 100, 40, '清除 [⌫]', () => { this.given = 0; Sfx.coin(); this.refreshUI(); }, 0xd9d2b8, 15);
+    this.btnDone = makeButton(this, 860, 500, 140, 40, '找零完成 [Enter]', () => this.finishChange(), 0xf2c14e, 15);
+  }
+
+  bindKeys() {
+    const map = {
+      Space: () => this.scanNext(),
+      KeyQ: () => this.btnMember.press(), KeyW: () => this.btnCarrier.press(),
+      KeyA: () => this.btnCash.press(), KeyS: () => this.btnMobile.press(),
+      KeyD: () => this.btnMicro.press(), KeyF: () => this.btnCoffee.press(),
+      KeyE: () => this.takeFromMachine('micro'), KeyR: () => this.takeFromMachine('coffee'),
+      KeyZ: () => this.denomBtns[0].press(), KeyX: () => this.denomBtns[1].press(), KeyC: () => this.denomBtns[2].press(),
+      KeyV: () => this.denomBtns[3].press(), KeyB: () => this.denomBtns[4].press(), KeyN: () => this.denomBtns[5].press(),
+      Backspace: () => this.btnClear.press(), Enter: () => this.btnDone.press(),
+      Digit1: () => this.btnRefuse.press(), Digit2: () => this.btnGiveIn.press(),
+      Escape: () => { if (this.btnEnd) this.btnEnd.press(); },
+    };
+    this.input.keyboard.on('keydown', e => {
+      if (!this.running) { if (e.code === 'Enter' && this.btnAgain) this.btnAgain.press(); return; }
+      const f = map[e.code]; if (f) { e.preventDefault && e.preventDefault(); f(); }
+    });
   }
 
   // ===== 客人 =====
@@ -171,17 +213,19 @@ class ShiftScene extends Phaser.Scene {
     const items = [];
     const nSnacks = randInt(t.items[0], t.items[1]);
     for (let i = 0; i < nSnacks; i++) items.push({ ...pick(SNACKS) });
-    const needsMeal = Math.random() < t.meal;
-    if (needsMeal) items.push({ ...pick(MEALS), meal: true });
+    // 每位客人最多需要一台機器：先看要不要便當，不要的話再看要不要咖啡
+    let prep = null;
+    if (Math.random() < t.meal) { prep = 'micro'; items.push({ ...pick(MEALS), prep }); }
+    else if (Math.random() < t.coffee) { prep = 'coffee'; items.push({ ...pick(COFFEES), prep }); }
     if (!items.length) items.push({ ...pick(SNACKS) });
     const total = items.reduce((s, it) => s + it.p, 0);
     const mobile = Math.random() < t.mobile;
     const bill = t.bill || [100, 500, 1000].find(b => b >= total);
 
     const c = {
-      key, t, items, total, needsMeal, pay: mobile ? 'mobile' : 'cash', bill,
+      key, t, items, total, prep, pay: mobile ? 'mobile' : 'cash', bill,
       hasMember: Math.random() < t.member, hasCarrier: Math.random() < t.carrier,
-      asked: { member: false, carrier: false }, stage: 'queue', arrived: false,
+      asked: { member: false, carrier: false }, stage: 'queue', arrived: false, mistake: false,
       patience: t.patience, maxPatience: t.patience, waited: 0,
     };
     const body = this.add.rectangle(0, 0, 64, 96, t.color).setStrokeStyle(2, 0x222222);
@@ -212,15 +256,17 @@ class ShiftScene extends Phaser.Scene {
     c.arrived = true; c.stage = 'items';
     // 輪到他時，耐心至少回到 6 成：排隊等久只影響「會不會中途離開」，不會讓櫃台前直接爆掉
     c.patience = Math.max(c.patience, c.maxPatience * 0.6); this.paintBar(c);
-    this.say(c, c.needsMeal ? '結帳，便當幫我微波' : c.t.hi);
+    this.say(c, c.prep === 'micro' ? '結帳，便當幫我微波' : c.prep === 'coffee' ? '還要一杯咖啡' : c.t.hi);
     this.itemBoxes.forEach(b => b.destroy()); this.itemBoxes = [];
     c.items.forEach((it, i) => {
       const x = 70 + i * 100, y = 360;
-      const r = this.add.rectangle(0, 0, 90, 58, it.meal ? 0xf7e1b5 : 0xffffff).setStrokeStyle(2, 0x222222);
+      const fill = it.prep === 'micro' ? 0xf7e1b5 : it.prep === 'coffee' ? 0xe8d2bf : 0xffffff;
+      const r = this.add.rectangle(0, 0, 90, 58, fill).setStrokeStyle(2, 0x222222);
       const tx = this.add.text(0, -8, it.n, { fontFamily: FONT, fontSize: '15px', color: '#1d1d1d' }).setOrigin(0.5);
       const pr = this.add.text(0, 14, `$${it.p}`, { fontFamily: FONT, fontSize: '13px', color: '#555' }).setOrigin(0.5);
       const box = this.add.container(x, y, [r, tx, pr]).setSize(90, 58).setInteractive({ useHandCursor: true });
       box.on('pointerdown', () => this.scan(c, it, box, r));
+      it.box = box; it.rect = r;
       this.itemBoxes.push(box);
     });
     this.refreshUI();
@@ -246,6 +292,12 @@ class ShiftScene extends Phaser.Scene {
   front() { const c = this.queue[0]; return c && c.arrived ? c : null; }
 
   // ===== 動作 =====
+  scanNext() {
+    const c = this.front(); if (!c || c.stage !== 'items') return;
+    const it = c.items.find(x => !x.scanned);
+    if (it) this.scan(c, it, it.box, it.rect);
+  }
+
   scan(c, it, box, r) {
     if (this.front() !== c || c.stage !== 'items' || it.scanned) return;
     it.scanned = true; Sfx.beep();
@@ -270,14 +322,14 @@ class ShiftScene extends Phaser.Scene {
 
   takeCash() {
     const c = this.front(); if (!c || c.stage !== 'pay') return;
-    if (c.pay !== 'cash') { this.say(c, '我要用手機付啦'); c.patience -= 2; Sfx.bad(); return; }
+    if (c.pay !== 'cash') { this.say(c, '我要用手機付啦'); c.patience -= 2; c.mistake = true; Sfx.bad(); return; }
     c.stage = 'change'; this.given = 0; Sfx.coin();
     this.refreshUI();
   }
 
   takeMobile() {
     const c = this.front(); if (!c || c.stage !== 'pay') return;
-    if (c.pay !== 'mobile') { this.say(c, '我要付現金啦'); c.patience -= 2; Sfx.bad(); return; }
+    if (c.pay !== 'mobile') { this.say(c, '我要付現金啦'); c.patience -= 2; c.mistake = true; Sfx.bad(); return; }
     Sfx.beep(); this.completePayment(c);
   }
 
@@ -289,9 +341,9 @@ class ShiftScene extends Phaser.Scene {
   finishChange() {
     const c = this.front(); if (!c || c.stage !== 'change') return;
     const need = c.bill - c.total;
-    if (this.given < need) { this.say(c, `少找我 ${need - this.given} 元喔`); c.patience -= 3; Sfx.bad(); return; }
+    if (this.given < need) { this.say(c, `少找我 ${need - this.given} 元喔`); c.patience -= 3; c.mistake = true; Sfx.bad(); return; }
     if (this.given > need) {
-      const over = this.given - need; this.lost += over;
+      const over = this.given - need; this.lost += over; c.mistake = true;
       this.float(`多找了 $${over}`, 560, 330, '#ff8a8a');
     }
     this.completePayment(c);
@@ -299,13 +351,14 @@ class ShiftScene extends Phaser.Scene {
 
   completePayment(c) {
     this.sales += c.total; Sfx.cash();
+    this.float(`+$${c.total}`, 560, 360, '#9be29b');
     // 結帳順利 → 後面排隊的人鬆一口氣，耐心回一點（讓失誤後救得回來）
     this.queue.forEach(q => { if (q !== c) { q.patience = Math.min(q.maxPatience, q.patience + 4); this.paintBar(q); } });
-    this.float(`+$${c.total}`, 560, 360, '#9be29b');
     let forgot = null;
     if (c.hasCarrier && !c.asked.carrier) forgot = '欸？你沒問我載具！';
     else if (c.hasMember && !c.asked.member) forgot = '我有會員欸，怎麼沒問？';
-    if (forgot) { this.changeRating(-0.2); this.time.delayedCall(200, () => this.say(c, forgot)); }
+    if (forgot) { c.mistake = true; this.changeRating(-0.2); this.time.delayedCall(200, () => this.say(c, forgot)); }
+    this.scoreCombo(c);
 
     if (c.key === 'karen' && c.pay === 'cash' && Math.random() < 0.6) {
       c.stage = 'dispute';
@@ -313,6 +366,22 @@ class ShiftScene extends Phaser.Scene {
       this.refreshUI(); return;
     }
     this.afterPay(c);
+  }
+
+  // 連擊：每位完全沒失誤的客人 +1，失誤就歸零；3 連擊起有小費
+  scoreCombo(c) {
+    if (c.mistake) {
+      if (this.combo >= 3) this.float('連擊中斷', W - 260, 52, '#ff8a8a');
+      this.combo = 0; return;
+    }
+    this.combo++; this.bestCombo = Math.max(this.bestCombo, this.combo);
+    if (this.combo >= 3) {
+      const tip = 5 * Math.min(this.combo - 2, 6);
+      this.tips += tip; this.sales += tip;
+      this.float(`${this.combo} 連擊！小費 +$${tip}`, 560, 300, '#f2c14e');
+      Sfx.combo(this.combo);
+      this.tweens.add({ targets: this.comboText, scale: 1.3, duration: 120, yoyo: true });
+    }
   }
 
   resolveDispute(giveIn) {
@@ -324,34 +393,43 @@ class ShiftScene extends Phaser.Scene {
   }
 
   afterPay(c) {
-    if (c.needsMeal) { c.stage = 'micro'; this.time.delayedCall(400, () => { if (c.stage === 'micro') this.say(c, '幫我微波～'); }); this.refreshUI(); return; }
+    if (c.prep) {
+      c.stage = 'prep';
+      this.time.delayedCall(400, () => { if (c.stage === 'prep') this.say(c, MACHINES[c.prep].ask); });
+      this.refreshUI(); return;
+    }
     this.served++;
     this.time.delayedCall(250, () => this.say(c, '謝謝～', 1200));
     this.leave(c, true);
   }
 
-  startMicro() {
-    const c = this.front(); if (!c || c.stage !== 'micro' || this.micro.busy) return;
-    const meal = c.items.find(it => it.meal);
-    Object.assign(this.micro, { busy: true, done: false, left: MICRO_SECONDS, food: meal ? meal.n : '便當' });
+  // 把東西放進機器：客人移到旁邊等，櫃台空出來接下一位
+  startMachine(kind) {
+    const c = this.front(); const m = this.machines[kind];
+    if (!c || c.stage !== 'prep' || m.busy) return;
+    if (c.prep !== kind) { this.say(c, kind === 'micro' ? '我是要咖啡啦' : '我是要微波啦'); c.patience -= 2; Sfx.bad(); return; }
+    const it = c.items.find(x => x.prep === kind);
+    Object.assign(m, { busy: true, done: false, left: MACHINES[kind].seconds, food: it ? it.n : '', owner: c });
     Sfx.beep();
-    c.stage = 'waitMicro'; c.patience = c.maxPatience; c.bar.setFillStyle(0x6fd36f);
-    this.queue.shift(); this.pickup = c;
+    c.stage = 'waitPrep'; c.patience = c.maxPatience; c.bar.setFillStyle(0x6fd36f);
+    this.queue.shift();
     this.clearCounter();
-    this.tweens.add({ targets: c.view, x: 205, scale: 0.85, duration: 400 });
+    this.tweens.killTweensOf(c.view);
+    this.tweens.add({ targets: c.view, x: MACHINES[kind].pickupX, scale: 0.85, duration: 400 });
     this.layoutQueue(); this.refreshUI();
   }
 
-  takeFromMicro() {
-    if (!this.micro.busy) return;
-    if (!this.micro.done) { this.float('還沒好', 85, 190, '#ffe08a'); return; }
-    const c = this.pickup;
-    this.resetMicro();
-    if (c) { this.served++; this.say(c, '謝謝～', 1200); this.pickup = null; this.walkOut(c); }
+  takeFromMachine(kind) {
+    const m = this.machines[kind];
+    if (!m.busy) return;
+    if (!m.done) { this.float('還沒好', 85, MACHINES[kind].y - 40, '#ffe08a'); return; }
+    const c = m.owner;
+    this.resetMachine(kind);
+    if (c) { this.served++; this.say(c, '謝謝～', 1200); this.walkOut(c); }
     this.refreshUI();
   }
 
-  resetMicro() { Object.assign(this.micro, { busy: false, done: false, left: 0, food: '' }); }
+  resetMachine(kind) { Object.assign(this.machines[kind], { busy: false, done: false, left: 0, food: '', owner: null }); }
 
   changeRating(d) {
     this.rating = Phaser.Math.Clamp(this.rating + d, 0, 5);
@@ -360,16 +438,18 @@ class ShiftScene extends Phaser.Scene {
 
   angry(c) {
     this.angryCount++; this.changeRating(-0.5); Sfx.bad();
+    if (this.combo >= 3) this.float('連擊中斷', W - 260, 52, '#ff8a8a');
+    this.combo = 0;
     this.say(c, c.t.angry, 1500);
     this.cameras.main.shake(120, 0.004);
-    if (c === this.pickup) { this.pickup = null; this.resetMicro(); this.walkOut(c); }
+    const owned = Object.keys(this.machines).find(k => this.machines[k].owner === c);
+    if (owned) { this.resetMachine(owned); this.walkOut(c); }
     else this.leave(c, false);
   }
 
-  leave(c, happy) {
+  leave(c) {
     const wasFront = this.queue[0] === c;
     this.queue = this.queue.filter(x => x !== c);
-    c.stage = 'gone';
     if (wasFront) this.clearCounter();
     this.walkOut(c);
     this.layoutQueue(); this.refreshUI();
@@ -377,6 +457,7 @@ class ShiftScene extends Phaser.Scene {
 
   walkOut(c) {
     c.stage = 'gone';
+    this.tweens.killTweensOf(c.view);
     this.tweens.add({ targets: c.view, x: 1040, alpha: 0, delay: 600, duration: 700, onComplete: () => c.view.destroy() });
   }
 
@@ -390,11 +471,11 @@ class ShiftScene extends Phaser.Scene {
     const dt = deltaMs / 1000;
     this.elapsed += dt;
 
-    // 來客節奏：開頭清閒 → 正常 → 尖峰 → 收尾
+    // 來客節奏：正式模式分四段（清閒 → 正常 → 尖峰 → 收尾）；練習模式固定正常節奏
     this.nextSpawn -= dt;
     if (this.nextSpawn <= 0) {
       const p = this.elapsed / SHIFT_SECONDS;
-      const range = p < 0.2 ? [5, 8] : p < 0.55 ? [4, 7] : p < 0.8 ? [2, 3.5] : [6, 9];
+      const range = this.practice ? [4, 7] : p < 0.2 ? [5, 8] : p < 0.55 ? [4, 7] : p < 0.8 ? [2, 3.5] : [6, 9];
       this.nextSpawn = rand(range[0], range[1]);
       this.spawnCustomer();
     }
@@ -412,21 +493,23 @@ class ShiftScene extends Phaser.Scene {
       this.paintBar(c);
       if (c.patience <= 0) this.angry(c);
     }
-    if (this.pickup && this.micro.done) {
-      this.pickup.patience -= dt * 1.5; this.paintBar(this.pickup);
-      if (this.pickup.patience <= 0) this.angry(this.pickup);
-    }
 
-    // 微波爐
-    if (this.micro.busy && !this.micro.done) {
-      this.micro.left -= dt;
-      if (this.micro.left <= 0) { this.micro.done = true; Sfx.ding(); this.tweens.add({ targets: this.microBox, alpha: 0.5, duration: 200, yoyo: true, repeat: 3 }); }
+    // 機器：倒數；好了之後，等在旁邊的客人開始扣耐心
+    for (const [k, m] of Object.entries(this.machines)) {
+      if (!m.busy) continue;
+      if (!m.done) {
+        m.left -= dt;
+        if (m.left <= 0) { m.done = true; Sfx.ding(); this.tweens.add({ targets: m.box, alpha: 0.5, duration: 200, yoyo: true, repeat: 3 }); }
+      } else if (m.owner) {
+        m.owner.patience -= dt * 1.5; this.paintBar(m.owner);
+        if (m.owner.patience <= 0) this.angry(m.owner);
+      }
     }
 
     this.uiTick -= dt;
     if (this.uiTick <= 0) { this.uiTick = 0.2; this.refreshUI(); }
 
-    if (this.elapsed >= SHIFT_SECONDS) this.endShift();
+    if (!this.practice && this.elapsed >= SHIFT_SECONDS) this.endShift();
   }
 
   paintBar(c) {
@@ -436,11 +519,17 @@ class ShiftScene extends Phaser.Scene {
   }
 
   refreshUI() {
-    const mins = Math.floor(this.elapsed / SHIFT_SECONDS * 180);
-    const hh = 7 + Math.floor(mins / 60), mm = mins % 60;
-    this.clockText.setText(`第 1 天  ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`);
+    if (this.practice) {
+      const s = Math.floor(this.elapsed);
+      this.clockText.setText(`練習模式  ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+    } else {
+      const mins = Math.floor(this.elapsed / SHIFT_SECONDS * 180);
+      const hh = 7 + Math.floor(mins / 60), mm = mins % 60;
+      this.clockText.setText(`第 1 天  ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`);
+    }
     const net = this.sales - this.lost;
     this.salesText.setText(`營業額 $${net} / 目標 $${TARGET_SALES}`);
+    this.comboText.setText(this.combo >= 2 ? `${this.combo} 連擊` : '');
     this.ratingText.setText(`評價 ${this.rating.toFixed(1)} ★`);
 
     const c = this.front();
@@ -453,7 +542,7 @@ class ShiftScene extends Phaser.Scene {
       if (s === 'change') {
         lines.push(`客人付 $${c.bill}`, `應找 $${c.bill - c.total}`, `已找 $${this.given}`);
       } else if (s === 'pay') lines.push('等待付款');
-      else if (s === 'micro') lines.push('已付款', '→ 按「微波」');
+      else if (s === 'prep') lines.push('已付款', c.prep === 'micro' ? '→ 按「微波」' : '→ 按「煮咖啡」');
       else if (s === 'dispute') lines.push('客人有意見…');
       const flags = [c.asked.member ? '會員✓' : '', c.asked.carrier ? '載具✓' : ''].filter(Boolean).join(' ');
       if (flags && s !== 'change') lines.push(flags);
@@ -465,38 +554,47 @@ class ShiftScene extends Phaser.Scene {
     this.btnCarrier.setEnabled(!!(canAsk && !c.asked.carrier));
     this.btnCash.setEnabled(s === 'pay');
     this.btnMobile.setEnabled(s === 'pay');
-    this.btnMicro.setEnabled(s === 'micro' && !this.micro.busy);
+    this.btnMicro.setEnabled(s === 'prep' && !this.machines.micro.busy);
+    this.btnCoffee.setEnabled(s === 'prep' && !this.machines.coffee.busy);
     this.denomBtns.forEach(b => b.setEnabled(s === 'change'));
     this.btnClear.setEnabled(s === 'change');
     this.btnDone.setEnabled(s === 'change');
     this.btnRefuse.setVisible(s === 'dispute'); this.btnGiveIn.setVisible(s === 'dispute');
     this.regText.setVisible(s !== 'dispute');
 
-    if (!this.micro.busy) { this.microText.setText('空'); this.microBar.width = 0; }
-    else if (this.micro.done) { this.microText.setText(`${this.micro.food}\n好了！點我`); this.microBar.width = 120; }
-    else {
-      this.microText.setText(`${this.micro.food}\n${Math.ceil(this.micro.left)} 秒`);
-      this.microBar.width = 120 * (1 - this.micro.left / MICRO_SECONDS);
+    for (const [k, m] of Object.entries(this.machines)) {
+      if (!m.busy) { m.text.setText('空'); m.bar.width = 0; }
+      else if (m.done) { m.text.setText(`${m.food}\n好了！點我`); m.bar.width = 120; }
+      else {
+        m.text.setText(`${m.food}\n${Math.ceil(m.left)} 秒`);
+        m.bar.width = 120 * (1 - m.left / MACHINES[k].seconds);
+      }
     }
   }
 
   endShift() {
+    if (!this.running) return;
     this.running = false;
     this.tweens.killAll();
     const net = this.sales - this.lost;
     const pass = net >= TARGET_SALES;
     this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.72).setInteractive(); // 擋住後面的按鈕
-    this.add.rectangle(W / 2, H / 2, 520, 380, 0xf3f1e8).setStrokeStyle(4, 0x1d2a24);
-    this.add.text(W / 2, 130, pass ? '下班！達成目標' : '下班…沒達到目標', { fontFamily: FONT, fontSize: '30px', color: pass ? '#2f7d4a' : '#b23b3b', fontStyle: 'bold' }).setOrigin(0.5);
+    this.add.rectangle(W / 2, H / 2, 520, 420, 0xf3f1e8).setStrokeStyle(4, 0x1d2a24);
+    const title = this.practice ? '練習結束' : pass ? '下班！達成目標' : '下班…沒達到目標';
+    this.add.text(W / 2, 110, title, { fontFamily: FONT, fontSize: '30px', color: this.practice || pass ? '#2f7d4a' : '#b23b3b', fontStyle: 'bold' }).setOrigin(0.5);
+    const s = Math.floor(this.elapsed);
     const stats = [
-      `營業額  $${net}（目標 $${TARGET_SALES}）`,
+      `營業額  $${net}${this.practice ? `（練習 ${Math.floor(s / 60)} 分 ${s % 60} 秒）` : `（目標 $${TARGET_SALES}）`}`,
+      `其中小費  $${this.tips}`,
       `多找／被凹  $${this.lost}`,
       `服務客人  ${this.served} 位`,
       `生氣離開  ${this.angryCount} 位`,
+      `最高連擊  ${this.bestCombo}`,
       `評價  ${this.rating.toFixed(1)} ★`,
     ];
-    this.add.text(W / 2, 265, stats.join('\n'), { fontFamily: FONT, fontSize: '20px', color: '#1d1d1d', lineSpacing: 10, align: 'center' }).setOrigin(0.5);
-    makeButton(this, W / 2, 400, 200, 52, '再上一班', () => this.scene.restart());
+    this.add.text(W / 2, 265, stats.join('\n'), { fontFamily: FONT, fontSize: '19px', color: '#1d1d1d', lineSpacing: 8, align: 'center' }).setOrigin(0.5);
+    this.btnAgain = makeButton(this, W / 2 - 110, 430, 190, 50, '再一班 [Enter]', () => this.scene.restart({ practice: this.practice }));
+    makeButton(this, W / 2 + 110, 430, 190, 50, '回標題', () => this.scene.start('boot'), 0xbfe3f2);
   }
 }
 
