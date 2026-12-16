@@ -62,7 +62,7 @@ const Counter = {
 
   needScanner() {
     if (this.tool === 'scanner') return true;
-    this.float('先點條碼機拿起來', 420, 410, '#ffe08a'); return false;
+    this.float('先點條碼機拿起來，再點這個刷一下', 420, 410, '#ffe08a'); return false;
   },
 
   // 收銀機停在其他畫面（問微波、選咖啡…）時，不能刷東西
@@ -124,7 +124,7 @@ const Counter = {
     this.pos.say('取件完成');
     this.calmQueue(c); this.scoreCombo(c); this.served++;
     this.say(c, '謝啦', 1000);
-    this.time.delayedCall(500, () => { if (c.stage === 'parcel') this.leave(c); });
+    this.time.delayedCall(500, () => { if (c.stage === 'resolving') this.leave(c); });
     c.stage = 'resolving';
     this.refreshUI();
   },
@@ -341,7 +341,10 @@ const Counter = {
       placed = true;
     }
     this.hand = keep;
-    if (placed) { Sfx.pickup(); this.renderItems(c); }
+    if (placed) {
+      Sfx.pickup(); this.renderItems(c);
+      this.pos.say(c.stage === 'parcel' ? '包裹放在檯面上了：拿條碼機刷一下＝完成取件' : '菸放在檯面上了：拿條碼機刷一下');
+    }
     this.refreshUI();
   },
 
