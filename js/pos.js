@@ -4,6 +4,8 @@
 //   coffee  咖啡選單
 //   parcel  取貨：數字鍵盤打末三碼，查出包裹在貨區哪一格
 //   micro   刷到便當時跳出來問：要微波嗎？
+//   age     刷到菸酒時跳出來：直接賣，還是查證件？
+//   age2    看完證件：可以賣／不能賣
 //   pay     付款中：現金點錢收、手機刷付款碼、信用卡按這裡讓客人感應
 //   dispute 奧客說他給的是一千
 // 收銀機只負責「畫面和明細」，按下去之後要做什麼，交給櫃台（counter.js）的 posXxx 方法決定。
@@ -46,6 +48,14 @@ class Pos {
         B(0, 1, '要微波 [Y]', () => s.posMicro(true), 0xf0a868),
         B(1, 1, '不用 [N]', () => s.posMicro(false), 0xe8e4d8),
       ]),
+      age: group([
+        B(0, 1, '直接賣 [Y]', () => s.posAge('sell'), 0xe8e4d8),
+        B(1, 1, '查證件 [I]', () => s.posAge('check'), 0xbfe3f2),
+      ]),
+      age2: group([
+        B(0, 1, '可以賣 [Y]', () => s.posAge('sell'), 0x9be29b),
+        B(1, 1, '不能賣 [N]', () => s.posAge('refuse'), 0xf2b8b8),
+      ]),
       pay: group([
         makeButton(s, wideX, y + 60, 188, 70, '信用卡 [V]', () => s.posCard(), 0xbfe3f2, 18),
         makeButton(s, wideX, ry[3], 188, 40, '返回 [Esc]', () => s.posPayBack(), 0xe8e4d8, 15),
@@ -86,6 +96,7 @@ class Pos {
     let msg = this.msg;
     if (this.mode === 'parcel') msg = `末三碼：${(this.typed + '___').slice(0, 3).split('').join(' ')}${this.msg && !this.msg.startsWith('末三碼') ? '\n' + this.msg : ''}`;
     if (this.mode === 'micro') msg = '要微波嗎？';
+    if (this.mode === 'age') msg = '菸酒：未滿 18 歲不能賣\n要查證件嗎？';
     this.msgText.setText(msg);
   }
 }

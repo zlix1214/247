@@ -13,7 +13,8 @@
 | `js/ui.js` | 按鈕、鍵盤 |
 | `js/pos.js` | 收銀機觸控螢幕 |
 | `js/customers.js` | 客人：排隊、說話、等候區、生氣 |
-| `js/counter.js` | 櫃台：條碼機、付款、發票 |
+| `js/counter.js` | 櫃台：條碼機、付款、發票、袋子、菸酒查證件 |
+| `js/drag.js` | 拖曳系統與上方「手上」欄位（實體東西用拖的） |
 | `js/backroom.js` | 後櫃：菸櫃、微波爐、咖啡機 |
 | `js/parcelroom.js` | 貨區：包裹架 |
 | `js/shift.js` | 一天的主場景，把上面組起來 |

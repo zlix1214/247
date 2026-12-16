@@ -15,22 +15,21 @@ class ShiftScene extends Phaser.Scene {
     this.typed = '';     // 後櫃、貨區用的鍵盤輸入
     this.view = COUNTER;
     this.tray = [];      // 待處理：還沒放進機器的咖啡／便當
-    this.hand = [];      // 從後面拿、還沒交出去的東西
     this.receipts = [];  // 檯面上印出來的發票
-    this.tool = null;    // 滑鼠上拿著的東西：'scanner' 或某張發票
-    this.pendingMeal = null;
+    this.pendingMeal = null; this.pendingAge = null;
     this.nextSpawn = 2; this.uiTick = 0;
     this.machines = {};
     for (const k of Object.keys(MACHINES)) this.machines[k] = { busy: false, done: false, left: 0, order: null };
 
     this.cameras.main.scrollX = OX[COUNTER];
+    this.setupDrag();
+    this.drawHandSlots(); // 手上欄位最先放，拖進欄位優先判斷
     this.drawBack();
     this.drawCounter();
     this.drawParcelRoom();
     this.drawHud();
     this.fillShelf();
     this.setupKeys();
-    this.input.on('pointermove', p => this.toolSprite.setPosition(p.x + 14, p.y + 14));
     this.refreshUI();
   }
 
@@ -47,14 +46,12 @@ class ShiftScene extends Phaser.Scene {
     this.comboText = this.fixed(this.add.text(W - 200, 10, '', { ...st, color: '#f2c14e' }).setOrigin(1, 0)).setDepth(41);
     this.ratingText = this.fixed(this.add.text(W - 16, 10, '', st).setOrigin(1, 0)).setDepth(41);
     this.viewText = this.fixed(this.add.text(60, 48, '', { fontFamily: FONT, fontSize: '15px', color: '#1d1d1d', backgroundColor: '#f2c14e', padding: { x: 6, y: 3 } })).setDepth(41);
-    this.handText = this.fixed(this.add.text(120, 48, '', { fontFamily: FONT, fontSize: '15px', color: '#1d1d1d', backgroundColor: '#f6e7a8', padding: { x: 6, y: 3 } })).setDepth(41);
     this.counterInfo = this.fixed(this.add.text(W - 20, 82, '', { fontFamily: FONT, fontSize: '15px', color: '#ffffff', backgroundColor: '#3d4f46', padding: { x: 6, y: 3 } }).setOrigin(1, 0)).setDepth(41);
     if (this.practice) this.btnEnd = this.fixed(makeButton(this, W - 76, 62, 116, 30, '下班結算', () => this.endShift(), 0xf2b8b8, 14)).setDepth(41);
     this.arrowL = this.fixed(makeButton(this, 24, 190, 40, 110, '◀', () => this.turn(-1), 0xf2c14e, 22)).setDepth(41);
     this.arrowR = this.fixed(makeButton(this, W - 24, 190, 40, 110, '▶', () => this.turn(1), 0xf2c14e, 22)).setDepth(41);
     this.arrowLText = this.fixed(this.add.text(24, 258, '', { fontFamily: FONT, fontSize: '13px', color: '#1d1d1d', fontStyle: 'bold' }).setOrigin(0.5)).setDepth(41);
     this.arrowRText = this.fixed(this.add.text(W - 24, 258, '', { fontFamily: FONT, fontSize: '13px', color: '#1d1d1d', fontStyle: 'bold' }).setOrigin(0.5)).setDepth(41);
-    this.toolSprite = this.fixed(this.add.container(-100, -100)).setDepth(95);
   }
 
   float(text, x, y, color = '#ffffff') {
@@ -72,12 +69,11 @@ class ShiftScene extends Phaser.Scene {
 
   setView(v) {
     if (v === this.view) return;
-    if (this.tool) this.setTool(null); // 轉頭時手上的條碼機／發票放回去
     this.view = v; this.typed = '';
     Sfx.swoosh();
     const cam = this.cameras.main;
     this.tweens.killTweensOf(cam);
-    this.tweens.add({ targets: cam, scrollX: OX[v], duration: 220, ease: 'Sine.easeInOut', onComplete: () => { if (this.view === COUNTER) this.deliverHand(); } });
+    this.tweens.add({ targets: cam, scrollX: OX[v], duration: 220, ease: 'Sine.easeInOut', });
     this.refreshUI();
   }
 
@@ -86,18 +82,21 @@ class ShiftScene extends Phaser.Scene {
     const P = this.pos;
     const counterKeys = {
       Space: () => { if (!this.posBusy()) this.scanNext(); },
+      KeyH: () => this.bagKey(), KeyP: () => this.placeKey(), KeyF: () => this.giveFoodKey(), KeyM: () => this.pendingKey(),
+      KeyI: () => P.press('age', 1),
       KeyW: () => this.scanCarrierKey(),
       KeyQ: () => P.press('main', 0), KeyE: () => P.press('main', 1), KeyX: () => P.press('main', 2),
       KeyA: () => P.press('main', 3),
-      KeyY: () => P.press('micro', 0), KeyN: () => P.press('micro', 1),
+      KeyY: () => P.press('micro', 0) || P.press('age', 0) || P.press('age2', 0),
+      KeyN: () => P.press('micro', 1) || P.press('age2', 1),
       KeyC: () => this.cashKey(), KeyS: () => this.scanPhoneKey(), KeyV: () => P.press('pay', 0),
       KeyJ: () => P.press('dispute', 0), KeyK: () => P.press('dispute', 1),
-      KeyG: () => this.giveReceiptKey(), KeyB: () => this.trashReceipt(true),
+      KeyG: () => this.giveReceiptKey(), KeyB: () => this.trashReceipt(),
       Backspace: () => { P.typed = ''; P.refresh(); },
       Escape: () => { if (P.mode === 'pay') this.posPayBack(); else if (P.mode === 'coffee' || P.mode === 'parcel') P.setMode('main'); else if (this.btnEnd) this.btnEnd.press(); },
     };
     const perView = [
-      { KeyD: () => this.btnMicro.press(),
+      { KeyD: () => this.loadMicroKey(),
         KeyZ: () => this.coffeeBtns[0].press(), KeyX: () => this.coffeeBtns[1].press(), KeyC: () => this.coffeeBtns[2].press(), KeyV: () => this.coffeeBtns[3].press(),
         KeyE: () => this.takeFromMachine('micro'), KeyR: () => this.takeFromMachine('coffee'),
         Backspace: () => { this.typed = ''; this.refreshUI(); }, Escape: () => { if (this.btnEnd) this.btnEnd.press(); } },
@@ -157,8 +156,6 @@ class ShiftScene extends Phaser.Scene {
     this.ratingText.setText(`評價 ${this.rating.toFixed(1)} ★`);
 
     this.viewText.setText(VIEWS[this.view]);
-    const handNames = this.hand.map(h => h.kind === 'cig' ? `${h.num} 號菸` : h.kind === 'parcel' ? `包裹…${h.code}` : h.food);
-    this.handText.setText(handNames.length ? `手上：${handNames.join('、')}` : '').setVisible(handNames.length > 0);
     this.arrowL.setVisible(this.view > 0); this.arrowLText.setText(this.view > 0 ? VIEWS[this.view - 1] : '');
     this.arrowR.setVisible(this.view < 2); this.arrowRText.setText(this.view < 2 ? VIEWS[this.view + 1] : '');
 
@@ -168,7 +165,8 @@ class ShiftScene extends Phaser.Scene {
       const r = h ? h.patience / h.maxPatience : 1;
       const mood = !h ? '沒人' : r > 0.5 ? '還好' : r > 0.25 ? '有點急' : '快生氣了！';
       const ready = this.waiting.filter(w => this.orderStatus(w).ready).length;
-      const want = h && h.req ? `・要：${this.requestText(h)}` : '';
+      const req = h && h.req ? this.requestText(h) : '';
+      const want = req ? `・要：${req.length > 16 ? req.slice(0, 16) + '…' : req}` : '';
       this.counterInfo.setText(`櫃台：${this.queue.length} 人・前面的人${mood}${want}${this.waiting.length ? `・等候 ${this.waiting.length} 人` : ''}${ready ? `（${ready} 份待交）` : ''}`)
         .setBackgroundColor(h && r <= 0.25 ? '#b23b3b' : '#3d4f46').setVisible(true);
     } else this.counterInfo.setVisible(false);
@@ -181,7 +179,7 @@ class ShiftScene extends Phaser.Scene {
     if (!this.running) return;
     this.running = false;
     this.tweens.killAll();
-    this.setTool(null);
+    this.cancelDrag();
     const net = this.sales - this.lost;
     const pass = net >= TARGET_SALES;
     const f = o => this.fixed(o);
@@ -207,4 +205,4 @@ class ShiftScene extends Phaser.Scene {
 }
 
 // 把各區域的方法裝進場景
-Object.assign(ShiftScene.prototype, Customers, Counter, BackRoom, ParcelRoom);
+Object.assign(ShiftScene.prototype, Drag, Customers, Counter, BackRoom, ParcelRoom);

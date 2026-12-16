@@ -28,25 +28,34 @@ const SNACKS = [
 const MEALS = [ { n: '雞腿便當', p: 89 }, { n: '義大利麵', p: 69 }, { n: '滷肉飯', p: 59 } ];
 const COFFEES = [ { n: '熱拿鐵', p: 55 }, { n: '冰拿鐵', p: 55 }, { n: '熱美式', p: 45 }, { n: '冰美式', p: 45 } ];
 const CIG_PRICE = 125;
+const BEER = { n: '啤酒', p: 49 };
+const BAG_PRICE = 2;         // 購物袋
+const HAND_SLOTS = 3;        // 手上能拿幾樣（之後可以當升級項目）
+const PARCEL_COD = 0.5;      // 包裹是「取貨付款」的機率（其餘是已付款）
+const MINOR_FINE = 300;      // 賣菸酒給未成年的罰款
 
 // 客人種類
 // patience：在櫃台能等幾秒；items：零食件數範圍；meal／coffee：買便當／點咖啡的機率；micro：便當要微波的機率
+// beer：買啤酒的機率；bag：要袋子的機率；age：年齡範圍（未滿 18 不能賣菸酒）
 // mobile：用手機付的機率；card：刷信用卡的機率（其餘付現金）；carrier：亮出載具的機率；noReceipt：沒載具時說「發票不用」的機率
 const TYPES = {
-  student: { name: '學生', color: 0x4a90d9, weight: 3, patience: 80, items: [1, 3], meal: 0.15, micro: 0.9, coffee: 0.15, mobile: 0.6, card: 0.05, carrier: 0.2, noReceipt: 0.5,
+  student: { name: '學生', color: 0x4a90d9, weight: 3, patience: 80, items: [1, 3], meal: 0.15, micro: 0.9, coffee: 0.15, beer: 0.25, bag: 0.4, age: [19, 24], mobile: 0.6, card: 0.05, carrier: 0.2, noReceipt: 0.5,
     hi: '我要這些～', angry: '算了不買了' },
-  office: { name: '上班族', color: 0x7b8794, weight: 3, patience: 90, items: [1, 2], meal: 0.5, micro: 0.8, coffee: 0.6, mobile: 0.6, card: 0.3, carrier: 0.5, noReceipt: 0.3,
+  office: { name: '上班族', color: 0x7b8794, weight: 3, patience: 90, items: [1, 2], meal: 0.5, micro: 0.8, coffee: 0.6, beer: 0.1, bag: 0.3, age: [24, 55], mobile: 0.6, card: 0.3, carrier: 0.5, noReceipt: 0.3,
     hi: '結帳，謝謝', angry: '我要遲到了啦！' },
-  uncle: { name: '阿伯', color: 0xa0785a, weight: 2, patience: 120, items: [1, 3], meal: 0.3, micro: 0.5, coffee: 0.25, mobile: 0.1, card: 0.1, carrier: 0, noReceipt: 0,
+  uncle: { name: '阿伯', color: 0xa0785a, weight: 2, patience: 120, items: [1, 3], meal: 0.3, micro: 0.5, coffee: 0.25, beer: 0.4, bag: 0.6, age: [60, 80], mobile: 0.1, card: 0.1, carrier: 0, noReceipt: 0,
     hi: '少年仔，結帳', angry: '現在的年輕人喔…' },
-  courier: { name: '外送員', color: 0x2fb36d, weight: 2, patience: 60, items: [1, 2], meal: 0, micro: 0, coffee: 0, mobile: 1, card: 0, carrier: 0.3, noReceipt: 0.7,
+  courier: { name: '外送員', color: 0x2fb36d, weight: 2, patience: 60, items: [1, 2], meal: 0, micro: 0, coffee: 0, beer: 0, bag: 0.5, age: [20, 45], mobile: 1, card: 0, carrier: 0.3, noReceipt: 0.7,
     hi: '快點快點！', angry: '我的單要超時了！' },
-  smoker: { name: '買菸', color: 0x5c6b7a, weight: 2, patience: 80, items: [0, 1], meal: 0, micro: 0, coffee: 0.2, mobile: 0.5, card: 0.1, carrier: 0.1, noReceipt: 0.5, cig: true,
+  smoker: { name: '買菸', color: 0x5c6b7a, weight: 2, patience: 80, items: [0, 1], meal: 0, micro: 0, coffee: 0.2, beer: 0.2, bag: 0.1, age: [20, 65], mobile: 0.5, card: 0.1, carrier: 0.1, noReceipt: 0.5, cig: true,
     hi: '', angry: '拿個菸拿這麼久' },
-  parcel: { name: '取貨客', color: 0x9b6fd1, weight: 2, patience: 80, parcel: true, items: [0, 0], meal: 0, micro: 0, coffee: 0, mobile: 1, card: 0, carrier: 0, noReceipt: 0,
+  parcel: { name: '取貨客', color: 0x9b6fd1, weight: 2, patience: 80, parcel: true, items: [0, 0], meal: 0, micro: 0, coffee: 0, beer: 0, bag: 0, age: [20, 50], mobile: 0.4, card: 0, carrier: 0.2, noReceipt: 0.3,
     hi: '取貨', angry: '找個包裹找這麼久…' },
-  karen: { name: '奧客', color: 0xd9534f, weight: 1, patience: 60, items: [1, 3], meal: 0.5, micro: 0.7, coffee: 0.3, mobile: 0, card: 0.3, carrier: 0.3, noReceipt: 0,
+  karen: { name: '奧客', color: 0xd9534f, weight: 1, patience: 60, items: [1, 3], meal: 0.5, micro: 0.7, coffee: 0.3, beer: 0.2, bag: 0.5, age: [35, 60], mobile: 0, card: 0.3, carrier: 0.3, noReceipt: 0,
     hi: '動作快一點好不好', angry: '我要客訴你！' },
+  // 國中生：想買菸或啤酒，但未滿 18 歲。要記得查證件！
+  teen: { name: '國中生', color: 0x6bc5d2, weight: 1, patience: 60, items: [0, 1], meal: 0, micro: 0, coffee: 0, beer: 0.5, bag: 0.2, age: [14, 17], teenCig: 0.5, mobile: 0.3, card: 0, carrier: 0, noReceipt: 0.6,
+    hi: '結帳', angry: '哼，去別家買' },
 };
 const TYPE_KEYS = Object.keys(TYPES);
 
