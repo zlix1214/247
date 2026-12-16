@@ -243,6 +243,8 @@ class ShiftScene extends Phaser.Scene {
     can.on('pointerdown', () => this.trashReceipt());
 
     // 條碼機（放在座上；點一下拿起來／放回去）
+    // 座子也可以點：手上拿著條碼機時點這裡＝放回原位
+    this.add.rectangle(ox + 420, 470, 90, 70, 0x000000, 0.001).setInteractive({ useHandCursor: true }).on('pointerdown', () => { if (this.tool === 'scanner') this.toggleScanner(); });
     this.add.rectangle(ox + 420, 478, 70, 24, 0x222831);
     this.scannerGun = this.add.container(ox + 420, 456, [
       this.add.rectangle(0, 0, 54, 26, 0x2f3640).setStrokeStyle(2, 0x111111),
@@ -250,7 +252,7 @@ class ShiftScene extends Phaser.Scene {
       this.add.rectangle(26, 0, 6, 18, 0xe05555),
     ]).setSize(70, 60).setInteractive({ useHandCursor: true });
     this.scannerGun.on('pointerdown', () => this.toggleScanner());
-    this.add.text(ox + 420, 503, '條碼機', lab).setOrigin(0.5);
+    this.add.text(ox + 420, 503, '條碼機（點座子放回）', lab).setOrigin(0.5);
 
     // 收銀機
     this.add.rectangle(ox + 580, 405, 190, 210, 0x14201a).setStrokeStyle(3, 0x0b120e);
