@@ -82,6 +82,35 @@ function makeButton(scene, x, y, w, h, label, onClick, color = 0xf2c14e, size = 
   return btn;
 }
 
+
+// ---------- 鍵盤：直接聽瀏覽器的按鍵事件 ----------
+// 中文輸入法（注音等）開著時，按鍵按下會被輸入法攔截（key 變成 "Process"），
+// 所以那種情況改在「放開按鍵」時才觸發，並提醒玩家切換成英文。
+const KEY_FROM_CHAR = c => /^[a-z]$/i.test(c) ? 'Key' + c.toUpperCase() : /^[0-9]$/.test(c) ? 'Digit' + c : c === ' ' ? 'Space' : '';
+function bindKeys(scene, onCode) {
+  const imeDown = new Set();
+  const isIme = e => e.isComposing || e.key === 'Process' || e.keyCode === 229;
+  const down = e => {
+    if (isIme(e)) { imeDown.add(e.code || '?'); scene.events.emit('ime'); return; }
+    if (onCode(e.code || KEY_FROM_CHAR(e.key))) e.preventDefault();
+  };
+  const up = e => {
+    const code = e.code || KEY_FROM_CHAR(e.key);
+    if (imeDown.has(code) || imeDown.has('?')) { imeDown.delete(code); imeDown.delete('?'); if (onCode(code)) e.preventDefault(); }
+  };
+  window.addEventListener('keydown', down, true);
+  window.addEventListener('keyup', up, true);
+  scene.events.once('shutdown', () => { window.removeEventListener('keydown', down, true); window.removeEventListener('keyup', up, true); });
+}
+function imeHint(scene) {
+  let shown = false;
+  scene.events.on('ime', () => {
+    if (shown) return; shown = true;
+    const t = scene.add.text(W / 2, 60, '偵測到中文輸入法：按一下 Shift 切成英文，按鍵會更靈敏', { fontFamily: FONT, fontSize: '16px', color: '#1d1d1d', backgroundColor: '#f2c14e', padding: { x: 12, y: 6 } }).setOrigin(0.5).setDepth(100);
+    scene.time.delayedCall(6000, () => t.destroy());
+  });
+}
+
 // ---------- 標題畫面 ----------
 class BootScene extends Phaser.Scene {
   constructor() { super('boot'); }
@@ -89,7 +118,7 @@ class BootScene extends Phaser.Scene {
     const boot = document.getElementById('boot'); if (boot) boot.remove();
     this.add.rectangle(W / 2, H / 2, W, H, 0x1d2a24);
     this.add.text(W / 2, 70, '超商店員模擬器', { fontFamily: FONT, fontSize: '44px', color: '#f2c14e', fontStyle: 'bold' }).setOrigin(0.5);
-    this.add.text(W / 2, 115, '方塊原型 · 第 2 輪', { fontFamily: FONT, fontSize: '17px', color: '#bcd3c4' }).setOrigin(0.5);
+    this.add.text(W / 2, 115, '方塊原型 · 第 2 輪（2b）', { fontFamily: FONT, fontSize: '17px', color: '#bcd3c4' }).setOrigin(0.5);
     const how = [
       '1. 點商品（或按空白鍵）嗶條碼',
       '2. 看客人要付現金還是手機，按對的按鈕',
@@ -103,7 +132,8 @@ class BootScene extends Phaser.Scene {
     const go = practice => { Sfx.init(); this.scene.start('shift', { practice }); };
     const b1 = makeButton(this, W / 2 - 140, 450, 240, 56, `開始上班（${SHIFT_SECONDS / 60} 分鐘）[Enter]`, () => go(false), 0xf2c14e, 17);
     const b2 = makeButton(this, W / 2 + 140, 450, 240, 56, '練習模式（不限時）[P]', () => go(true), 0xbfe3f2, 17);
-    this.input.keyboard.on('keydown', e => { if (e.code === 'Enter') b1.press(); if (e.code === 'KeyP') b2.press(); });
+    imeHint(this);
+    bindKeys(this, code => { if (code === 'Enter') return b1.press(); if (code === 'KeyP') return b2.press(); return false; });
   }
 }
 
@@ -200,9 +230,10 @@ class ShiftScene extends Phaser.Scene {
       Digit1: () => this.btnRefuse.press(), Digit2: () => this.btnGiveIn.press(),
       Escape: () => { if (this.btnEnd) this.btnEnd.press(); },
     };
-    this.input.keyboard.on('keydown', e => {
-      if (!this.running) { if (e.code === 'Enter' && this.btnAgain) this.btnAgain.press(); return; }
-      const f = map[e.code]; if (f) { e.preventDefault && e.preventDefault(); f(); }
+    imeHint(this);
+    bindKeys(this, code => {
+      if (!this.running) { if (code === 'Enter' && this.btnAgain) { this.btnAgain.press(); return true; } return false; }
+      const f = map[code]; if (f) { f(); return true; } return false;
     });
   }
 
