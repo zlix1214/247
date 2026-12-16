@@ -35,8 +35,11 @@ const BackRoom = {
       Object.assign(this.machines[k], { box, text, bar });
     }
     this.btnMicro = makeButton(this, ox + MACHINES.micro.x, 290, 150, 40, '放進微波 [D]', () => this.loadMachine('micro'), 0xf0a868);
-    this.btnCoffee = makeButton(this, ox + MACHINES.coffee.x, 290, 150, 40, '煮咖啡 [F]', () => this.loadMachine('coffee'), 0xd9a77a);
-    this.add.text(ox + 730, 352, '做好了點機器拿出來（[E] [R]）', { ...lab, fontSize: '13px', color: '#f3f1e8' }).setOrigin(0.5);
+    // 咖啡機：選要煮哪一種（照待處理清單上寫的）
+    const keys = ['Z', 'X', 'C', 'V'];
+    this.coffeeBtns = COFFEES.map((cf, i) => makeButton(this, ox + MACHINES.coffee.x + (i % 2 ? 39 : -39), 270 + Math.floor(i / 2) * 32, 76, 29,
+      `${cf.n} [${keys[i]}]`, () => this.loadMachine('coffee', cf.n), 0xd9a77a, 12));
+    this.add.text(ox + 730, 352, '做好了點機器拿出來（微波 [E]、咖啡 [R]）', { ...lab, fontSize: '13px', color: '#f3f1e8' }).setOrigin(0.5);
   },
 
   grabCig(num) {
@@ -59,15 +62,20 @@ const BackRoom = {
   },
 
   // 點機器：空的就放待處理的東西進去，做好了就拿出來
-  machineClick(kind) { if (this.machines[kind].busy) this.takeFromMachine(kind); else this.loadMachine(kind); },
+  machineClick(kind) {
+    if (this.machines[kind].busy) return this.takeFromMachine(kind);
+    if (kind === 'coffee') { if (this.tray.some(o => o.kind === 'coffee')) this.float('點下面的按鈕選要煮哪一種', 480, 90, '#ffe08a'); return; }
+    this.loadMachine(kind);
+  },
 
-  loadMachine(kind) {
+  // style：咖啡要煮哪一種（玩家自己選，可能選錯）
+  loadMachine(kind, style) {
     const m = this.machines[kind];
     if (m.busy) { this.float(`${MACHINES[kind].name}還在用`, 480, 90, '#ffe08a'); return; }
     const i = this.tray.findIndex(o => o.kind === kind);
     if (i < 0) return;
     const order = this.tray.splice(i, 1)[0];
-    Object.assign(m, { busy: true, done: false, left: MACHINES[kind].seconds, order });
+    Object.assign(m, { busy: true, done: false, left: MACHINES[kind].seconds, order, made: style || order.food });
     Sfx.beep(); this.refreshUI();
   },
 
@@ -75,7 +83,7 @@ const BackRoom = {
     const m = this.machines[kind];
     if (!m.busy) return;
     if (!m.done) { this.float('還沒好', 480, 90, '#ffe08a'); return; }
-    if (m.order.owner.stage !== 'gone') this.hand.push({ kind: 'food', food: m.order.food, owner: m.order.owner });
+    if (m.order.owner.stage !== 'gone') this.hand.push({ kind: 'food', food: m.made, want: kind === 'coffee' ? m.order.food : null, owner: m.order.owner });
     this.resetMachine(kind); Sfx.pickup();
     this.refreshUI();
   },
@@ -112,11 +120,12 @@ const BackRoom = {
     const trayLines = this.tray.map(o => `${o.kind === 'micro' ? '微波' : '咖啡'}｜${o.food}（${o.owner.t.name}）`);
     this.trayText.setText(trayLines.length ? trayLines.slice(0, 5).join('\n') : '（沒有）');
     this.btnMicro.setEnabled(!this.machines.micro.busy && this.tray.some(o => o.kind === 'micro'));
-    this.btnCoffee.setEnabled(!this.machines.coffee.busy && this.tray.some(o => o.kind === 'coffee'));
+    const canBrew = !this.machines.coffee.busy && this.tray.some(o => o.kind === 'coffee');
+    this.coffeeBtns.forEach(btn => btn.setEnabled(canBrew));
     for (const [k, m] of Object.entries(this.machines)) {
       if (!m.busy) { m.text.setText('空'); m.bar.width = 0; }
-      else if (m.done) { m.text.setText(`${m.order.food}\n好了！點我`); m.bar.width = 150; }
-      else { m.text.setText(`${m.order.food}\n${Math.ceil(m.left)} 秒`); m.bar.width = 150 * (1 - m.left / MACHINES[k].seconds); }
+      else if (m.done) { m.text.setText(`${m.made}\n好了！點我`); m.bar.width = 150; }
+      else { m.text.setText(`${m.made}\n${Math.ceil(m.left)} 秒`); m.bar.width = 150 * (1 - m.left / MACHINES[k].seconds); }
     }
   },
 };

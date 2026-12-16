@@ -26,7 +26,7 @@ const Customers = {
     const hasCarrier = Math.random() < t.carrier;
     const c = {
       key, t, items, parcel, cig, coffee, wantMicro,
-      pay: Math.random() < t.mobile ? 'mobile' : 'cash',
+      pay: (r => r < t.mobile ? 'mobile' : r < t.mobile + t.card ? 'card' : 'cash')(Math.random()),
       hasCarrier, noReceipt: !hasCarrier && Math.random() < t.noReceipt,
       stage: 'queue', atFront: false, presented: false, mistake: false,
       patience: t.patience, maxPatience: t.patience, waited: 0, jobs: 0,
@@ -55,7 +55,9 @@ const Customers = {
     const q = [];
     for (let i = 0; i < 9; i++) if (i % 2 === 0) q.push(this.add.rectangle(44 + (i % 3) * 4, Math.floor(i / 3) * 4, 3.5, 3.5, 0x111111));
     c.payPhone = this.add.container(0, 0, [this.add.rectangle(48, 4, 20, 34, 0x222222), this.add.rectangle(48, 4, 14, 26, 0xffffff), ...q]).setVisible(false);
-    parts.push(c.payPhone);
+    // 右手：信用卡，結帳時才拿出來
+    c.card = this.add.container(0, 0, [this.add.rectangle(50, 6, 34, 22, 0x3c6fb0).setStrokeStyle(1, 0x111111), this.add.rectangle(42, 2, 8, 6, 0xe0c341)]).setVisible(false);
+    parts.push(c.payPhone, c.card);
     c.timerText = this.add.text(0, -116, '', { fontFamily: FONT, fontSize: '15px', color: '#1d1d1d', fontStyle: 'bold', backgroundColor: '#ffffff', padding: { x: 4, y: 1 } }).setOrigin(0.5).setVisible(false);
     parts.push(c.timerText);
     c.view = this.add.container(OX[COUNTER] + 1000, 232, parts).setSize(110, 150).setInteractive({ useHandCursor: true });
@@ -89,9 +91,19 @@ const Customers = {
     this.pos.reset();
     this.renderItems(c);
     c.stage = c.parcel ? 'parcel' : 'items';
-    this.say(c, this.requestText(c), SAY_SECONDS * 1000);
+    this.showRequest(c);
+    Sfx.babble(c.key === 'uncle' ? 0.7 : c.key === 'student' ? 1.3 : 1);
     this.refreshUI();
   },
+
+  // 客人的需求：一直顯示在頭上（黃色便條），直到他付完錢或取完貨
+  showRequest(c) {
+    const tx = this.add.text(0, 0, this.requestText(c), { fontFamily: FONT, fontSize: '15px', color: '#1d1d1d', fontStyle: 'bold', wordWrap: { width: 190 }, align: 'center' }).setOrigin(0.5);
+    const bw = Math.max(90, tx.width + 20), bh = tx.height + 14;
+    c.req = this.add.container(0, -136 - bh / 2, [this.add.rectangle(0, 0, bw, bh, 0xfff3b0).setStrokeStyle(2, 0x8a6d1a), tx]);
+    c.view.add(c.req);
+  },
+  hideRequest(c) { if (c.req) { c.req.destroy(); c.req = null; } },
 
   // 客人開口說的話（「請再說一次」也用這句）
   requestText(c) {
@@ -111,9 +123,12 @@ const Customers = {
     const bg = this.add.rectangle(0, 0, bw, bh, 0xffffff).setStrokeStyle(2, 0x222222);
     c.bubble = this.add.container(0, -136 - bh / 2, [bg, tx]);
     c.view.add(c.bubble);
+    if (c.req) c.req.setVisible(false);
     if (this.view === COUNTER) Sfx.babble(c.key === 'uncle' ? 0.7 : c.key === 'student' ? 1.3 : 1);
     const mine = c.bubble;
-    this.time.delayedCall(ms, () => { if (c.bubble === mine) { mine.destroy(); c.bubble = null; } });
+    this.time.delayedCall(ms, () => {
+      if (c.bubble === mine) { mine.destroy(); c.bubble = null; if (c.req) c.req.setVisible(true); }
+    });
   },
 
   // 失誤：扣耐心、斷連擊
@@ -134,6 +149,7 @@ const Customers = {
 
   // 服務完成：有咖啡／便當要做的，去等候區；其他人離開
   finish(c) {
+    this.hideRequest(c);
     this.scoreCombo(c);
     if (c.jobs > 0) {
       c.stage = 'waitPrep'; c.patience = c.maxPatience; this.paintBar(c);
@@ -161,7 +177,8 @@ const Customers = {
     this.angryCount++; this.changeRating(-0.5); Sfx.bad();
     if (this.combo >= 3) this.float('連擊中斷', W - 260, 52, '#ff8a8a');
     this.combo = 0;
-    c.timerText.setVisible(false); c.payPhone.setVisible(false);
+    c.timerText.setVisible(false); c.payPhone.setVisible(false); c.card.setVisible(false);
+    this.hideRequest(c); this.clearPayObjects(c);
     if (c.billObj) { c.billObj.destroy(); c.billObj = null; }
     this.say(c, c.t.angry, 1500);
     if (this.view === COUNTER) this.cameras.main.shake(120, 0.004);
@@ -182,6 +199,7 @@ const Customers = {
 
   walkOut(c) {
     c.stage = 'gone';
+    this.hideRequest(c);
     c.view.disableInteractive();
     this.tweens.killTweensOf(c.view);
     this.tweens.add({ targets: c.view, x: OX[COUNTER] + 1040, alpha: 0, delay: 700, duration: 700, onComplete: () => c.view.destroy() });

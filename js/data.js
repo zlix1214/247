@@ -7,7 +7,6 @@ const FONT = '"Noto Sans TC","Microsoft JhengHei","PingFang TC","WenQuanYi Zen H
 const DAY_SECONDS = 480;     // 一天的長度（真實秒數），畫面時鐘 07:00 → 15:00
 const TARGET_SALES = 1800;   // 營業額目標
 const MAX_QUEUE = 4;         // 排隊上限
-const SAY_SECONDS = 4;       // 客人說需求（菸的號碼、末三碼、咖啡）泡泡顯示幾秒
 const RECEIPT_WAIT = 7;      // 付完錢後，客人等發票幾秒
 
 // 三個視角並排在同一個世界裡，鏡頭左右滑動切換
@@ -32,21 +31,21 @@ const CIG_PRICE = 125;
 
 // 客人種類
 // patience：在櫃台能等幾秒；items：零食件數範圍；meal／coffee：買便當／點咖啡的機率；micro：便當要微波的機率
-// mobile：用手機付的機率；carrier：亮出載具的機率；noReceipt：沒載具時說「發票不用」的機率
+// mobile：用手機付的機率；card：刷信用卡的機率（其餘付現金）；carrier：亮出載具的機率；noReceipt：沒載具時說「發票不用」的機率
 const TYPES = {
-  student: { name: '學生', color: 0x4a90d9, weight: 3, patience: 80, items: [1, 3], meal: 0.15, micro: 0.9, coffee: 0.15, mobile: 0.6, carrier: 0.2, noReceipt: 0.5,
+  student: { name: '學生', color: 0x4a90d9, weight: 3, patience: 80, items: [1, 3], meal: 0.15, micro: 0.9, coffee: 0.15, mobile: 0.6, card: 0.05, carrier: 0.2, noReceipt: 0.5,
     hi: '我要這些～', angry: '算了不買了' },
-  office: { name: '上班族', color: 0x7b8794, weight: 3, patience: 90, items: [1, 2], meal: 0.5, micro: 0.8, coffee: 0.6, mobile: 0.9, carrier: 0.5, noReceipt: 0.3,
+  office: { name: '上班族', color: 0x7b8794, weight: 3, patience: 90, items: [1, 2], meal: 0.5, micro: 0.8, coffee: 0.6, mobile: 0.6, card: 0.3, carrier: 0.5, noReceipt: 0.3,
     hi: '結帳，謝謝', angry: '我要遲到了啦！' },
-  uncle: { name: '阿伯', color: 0xa0785a, weight: 2, patience: 120, items: [1, 3], meal: 0.3, micro: 0.5, coffee: 0.25, mobile: 0.1, carrier: 0, noReceipt: 0,
+  uncle: { name: '阿伯', color: 0xa0785a, weight: 2, patience: 120, items: [1, 3], meal: 0.3, micro: 0.5, coffee: 0.25, mobile: 0.1, card: 0.1, carrier: 0, noReceipt: 0,
     hi: '少年仔，結帳', angry: '現在的年輕人喔…' },
-  courier: { name: '外送員', color: 0x2fb36d, weight: 2, patience: 60, items: [1, 2], meal: 0, micro: 0, coffee: 0, mobile: 1, carrier: 0.3, noReceipt: 0.7,
+  courier: { name: '外送員', color: 0x2fb36d, weight: 2, patience: 60, items: [1, 2], meal: 0, micro: 0, coffee: 0, mobile: 1, card: 0, carrier: 0.3, noReceipt: 0.7,
     hi: '快點快點！', angry: '我的單要超時了！' },
-  smoker: { name: '買菸', color: 0x5c6b7a, weight: 2, patience: 80, items: [0, 1], meal: 0, micro: 0, coffee: 0.2, mobile: 0.5, carrier: 0.1, noReceipt: 0.5, cig: true,
+  smoker: { name: '買菸', color: 0x5c6b7a, weight: 2, patience: 80, items: [0, 1], meal: 0, micro: 0, coffee: 0.2, mobile: 0.5, card: 0.1, carrier: 0.1, noReceipt: 0.5, cig: true,
     hi: '', angry: '拿個菸拿這麼久' },
-  parcel: { name: '取貨客', color: 0x9b6fd1, weight: 2, patience: 80, parcel: true, items: [0, 0], meal: 0, micro: 0, coffee: 0, mobile: 1, carrier: 0, noReceipt: 0,
+  parcel: { name: '取貨客', color: 0x9b6fd1, weight: 2, patience: 80, parcel: true, items: [0, 0], meal: 0, micro: 0, coffee: 0, mobile: 1, card: 0, carrier: 0, noReceipt: 0,
     hi: '取貨', angry: '找個包裹找這麼久…' },
-  karen: { name: '奧客', color: 0xd9534f, weight: 1, patience: 60, items: [1, 3], meal: 0.5, micro: 0.7, coffee: 0.3, mobile: 0, carrier: 0.3, noReceipt: 0,
+  karen: { name: '奧客', color: 0xd9534f, weight: 1, patience: 60, items: [1, 3], meal: 0.5, micro: 0.7, coffee: 0.3, mobile: 0, card: 0.3, carrier: 0.3, noReceipt: 0,
     hi: '動作快一點好不好', angry: '我要客訴你！' },
 };
 const TYPE_KEYS = Object.keys(TYPES);

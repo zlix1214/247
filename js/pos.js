@@ -1,10 +1,10 @@
 // 收銀機（觸控螢幕）：櫃台的核心。
 // 左半邊是這筆交易的明細和合計；右半邊是功能鍵。功能鍵會依「模式」換一組：
-//   main    主畫面：咖啡、取貨、取消一筆、請再說一次、結帳
+//   main    主畫面：咖啡、取貨、取消一筆、結帳
 //   coffee  咖啡選單
 //   parcel  取貨：數字鍵盤打末三碼，查出包裹在貨區哪一格
 //   micro   刷到便當時跳出來問：要微波嗎？
-//   pay     選付款方式：現金／行動支付
+//   pay     付款中：現金點錢收、手機刷付款碼、信用卡按這裡讓客人感應
 //   dispute 奧客說他給的是一千
 // 收銀機只負責「畫面和明細」，按下去之後要做什麼，交給櫃台（counter.js）的 posXxx 方法決定。
 class Pos {
@@ -16,7 +16,7 @@ class Pos {
     s.add.rectangle(x + 128, y + 114, 244, 216, 0x1c2b23);
     s.add.text(x + 14, y + 8, '交易明細', { fontFamily: FONT, fontSize: '13px', color: '#7fae8f' });
     this.listText = s.add.text(x + 14, y + 28, '', { fontFamily: FONT, fontSize: '14px', color: '#9be29b', lineSpacing: 3 });
-    this.msgText = s.add.text(x + 14, y + 160, '', { fontFamily: FONT, fontSize: '14px', color: '#f2c14e', wordWrap: { width: 226 } });
+    this.msgText = s.add.text(x + 14, y + 138, '', { fontFamily: FONT, fontSize: '14px', color: '#f2c14e', wordWrap: { width: 226 } });
     this.totalText = s.add.text(x + 236, y + 200, '', { fontFamily: FONT, fontSize: '20px', color: '#ffffff', fontStyle: 'bold' }).setOrigin(1, 0.5);
     this.carrierText = s.add.text(x + 14, y + 200, '', { fontFamily: FONT, fontSize: '14px', color: '#bfe3f2' }).setOrigin(0, 0.5);
 
@@ -29,8 +29,7 @@ class Pos {
       main: group([
         B(0, 0, '咖啡 [Q]', () => this.setMode('coffee'), 0xe8d2bf),
         B(1, 0, '取貨 [E]', () => this.setMode('parcel'), 0xd9c6f0),
-        B(0, 1, '取消一筆\n[X]', () => s.posVoid(), 0xe8e4d8, 92, 44, 13),
-        B(1, 1, '請再說一次\n[T]', () => s.posRepeat(), 0xe8e4d8, 92, 44, 13),
+        makeButton(s, wideX, ry[1], 188, 44, '取消一筆 [X]', () => s.posVoid(), 0xe8e4d8, 15),
         makeButton(s, wideX, y + 168, 188, 70, '結帳 [A]', () => s.posCheckout(), 0xf2c14e, 20),
       ]),
       coffee: group([
@@ -48,8 +47,7 @@ class Pos {
         B(1, 1, '不用 [N]', () => s.posMicro(false), 0xe8e4d8),
       ]),
       pay: group([
-        makeButton(s, cx[0], y + 66, 92, 96, '現金\n[C]', () => s.posPay('cash'), 0xbfe8c4, 18),
-        makeButton(s, cx[1], y + 66, 92, 96, '行動支付\n[S]', () => s.posPay('mobile'), 0xbfe3f2, 16),
+        makeButton(s, wideX, y + 60, 188, 70, '信用卡 [V]', () => s.posCard(), 0xbfe3f2, 18),
         makeButton(s, wideX, ry[3], 188, 40, '返回 [Esc]', () => s.posPayBack(), 0xe8e4d8, 15),
       ]),
       dispute: group([

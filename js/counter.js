@@ -120,6 +120,7 @@ const Counter = {
       this.returnParcel(it);
       return this.oops(c, '這不是我的包裹！', 6);
     }
+    this.hideRequest(c);
     this.pos.add({ n: `取件…${it.code}`, p: 0 });
     this.pos.say('取件完成');
     this.calmQueue(c); this.scoreCombo(c); this.served++;
@@ -129,22 +130,25 @@ const Counter = {
     this.refreshUI();
   },
 
-  // 拿條碼機點客人：結帳前＝刷載具；選了行動支付後＝刷付款碼。拿著發票點客人＝給他
+  // 拿條碼機點客人：先刷載具（左手的條碼），付款時刷付款碼（右手的手機）。拿著發票點客人＝給他
   clickCustomer(c) {
     if (this.view !== COUNTER) return;
     if (this.tool && this.tool !== 'scanner') { this.giveReceipt(c, this.tool); return; }
     if (this.front() !== c || !this.needScanner()) return;
-    if (c.stage === 'paying' && c.chosen === 'mobile') this.scanPhone(c);
-    else if (c.stage === 'items') this.scanCarrier(c);
+    if (!['items', 'paying'].includes(c.stage)) return;
+    if (c.hasCarrier && !this.pos.carrier) return this.scanCarrier(c);
+    if (c.stage === 'paying' && c.pay === 'mobile') return this.scanPhone(c);
+    this.scanCarrier(c); // 沒有要載具卻去刷他 → 客人會說他沒有
   },
 
+  // 載具：結帳前、付款中都可以刷（付完錢就來不及了）
   scanCarrier(c) {
     if (this.pos.carrier) return;
     if (!c.hasCarrier) return this.oops(c, '我沒有要載具啊');
     this.pos.carrier = true; Sfx.beep(); this.pos.refresh();
     this.tweens.add({ targets: c.phone, alpha: 0, duration: 300 });
   },
-  scanCarrierKey() { const c = this.front(); if (c && c.stage === 'items') this.scanCarrier(c); },
+  scanCarrierKey() { const c = this.front(); if (c && ['items', 'paying'].includes(c.stage)) this.scanCarrier(c); },
 
   // ===== 收銀機按鈕的反應 =====
   posMicro(yes) {
@@ -170,12 +174,6 @@ const Counter = {
     if (l.ref) { l.ref.scanned = false; this.renderItems(c); }
   },
 
-  posRepeat() {
-    const c = this.front(); if (!c || !['items', 'parcel'].includes(c.stage)) return;
-    this.oops(c, null, 6);
-    this.say(c, '（嘆氣）' + this.requestText(c), SAY_SECONDS * 1000);
-  },
-
   posDigit(d) {
     this.pos.typed += d; Sfx.coin();
     if (this.pos.typed.length >= 3) {
@@ -188,7 +186,7 @@ const Counter = {
     this.pos.refresh();
   },
 
-  // 結帳：先核對有沒有漏刷、咖啡有沒有點對，沒問題才讓客人付錢
+  // 結帳：先核對有沒有漏刷、咖啡有沒有點對，沒問題客人才拿出錢／手機／信用卡
   posCheckout() {
     const c = this.front(); if (!c || c.stage !== 'items') return;
     if (c.items.some(i => !i.scanned)) return this.oops(c, '還有東西沒刷喔');
@@ -198,16 +196,19 @@ const Counter = {
     if (!c.coffee && cl.length) return this.oops(c, '我沒有點咖啡啊');
     if (c.coffee && (cl.length > 1 || cl[0].n !== c.coffee.n)) return this.oops(c, `我是點${c.coffee.n}啦`);
     if (!this.pos.lines.length) return;
-    c.stage = 'paying'; c.chosen = null; c.total = this.pos.total();
+    c.stage = 'paying'; c.total = this.pos.total();
     this.pos.setMode('pay');
-    if (c.pay === 'mobile') { c.payPhone.setVisible(true); this.say(c, '我用手機付', 1500); }
+    if (c.pay === 'mobile') { c.payPhone.setVisible(true); this.say(c, '我用手機付', 1500); this.pos.say('客人拿出付款碼\n→ 用條碼機刷他的手機'); }
+    else if (c.pay === 'card') { c.card.setVisible(true); this.say(c, '刷卡', 1500); this.pos.say('客人拿出信用卡\n→ 按「信用卡」讓他感應'); }
     else {
       const bill = c.total > 500 ? 1000 : c.total > 100 ? 500 : 100;
       c.bill = bill;
       c.billObj = this.add.container(OX[COUNTER] + 330, 298, [
         this.add.rectangle(0, 0, 54, 26, bill === 1000 ? 0x8fb3d9 : bill === 500 ? 0xc79a6b : 0xd98f8f).setStrokeStyle(1, 0x333333),
-        this.add.text(0, 0, `$${bill}`, { fontFamily: FONT, fontSize: '12px', color: '#111' }).setOrigin(0.5)]);
+        this.add.text(0, 0, `$${bill}`, { fontFamily: FONT, fontSize: '12px', color: '#111' }).setOrigin(0.5)]).setSize(58, 30).setInteractive({ useHandCursor: true });
+      c.billObj.on('pointerdown', () => this.takeCash(c));
       this.say(c, `給你 ${bill}`, 1500);
+      this.pos.say('客人給現金\n→ 點檯面上的錢收下');
     }
     this.refreshUI();
   },
@@ -215,45 +216,75 @@ const Counter = {
   // 付款畫面按返回：回到明細（例如發現漏刷）
   posPayBack() {
     const c = this.front();
-    if (c && c.stage === 'paying' && !c.chosen) {
-      c.stage = 'items'; c.payPhone.setVisible(false);
-      if (c.billObj) { c.billObj.destroy(); c.billObj = null; }
+    if (c && c.stage === 'paying' && !c.cashTaken) {
+      c.stage = 'items'; c.payPhone.setVisible(false); c.card.setVisible(false);
+      this.clearPayObjects(c);
+      this.pos.msg = '';
     }
     this.pos.setMode('main');
   },
 
-  posPay(kind) {
-    const c = this.front(); if (!c || c.stage !== 'paying' || c.chosen) return;
-    if (kind !== c.pay) return this.oops(c, c.pay === 'mobile' ? '我是要用手機付啦' : '我是給你現金耶');
-    c.chosen = kind;
-    if (kind === 'cash') {
-      // 現金：一鍵完成，收錢、彈出錢櫃、找零（之後換成動畫）
-      Sfx.drawer();
-      this.tweens.add({ targets: this.drawerRect, y: this.drawerRect.y + 8, duration: 120, yoyo: true, hold: 300 });
-      if (c.billObj) { c.billObj.destroy(); c.billObj = null; }
-      if (c.bill > c.total) this.pos.say(`收 $${c.bill}，找 $${c.bill - c.total}`);
-      this.time.delayedCall(450, () => { if (c.stage === 'paying') this.completePayment(c); });
-    } else { this.pos.say('請刷客人的付款碼'); Sfx.tap(); }
+  clearPayObjects(c) {
+    if (c.billObj) { c.billObj.destroy(); c.billObj = null; }
+    if (c.changeObj) { c.changeObj.destroy(); c.changeObj = null; }
+  },
+
+  // 現金第 1 步：點錢收下 → 錢櫃彈開，找的錢放到檯面上
+  takeCash(c) {
+    if (this.view !== COUNTER || this.front() !== c || c.stage !== 'paying' || c.cashTaken) return;
+    c.cashTaken = true; Sfx.drawer();
+    this.tweens.add({ targets: this.drawerRect, y: this.drawerRect.y + 8, duration: 120, yoyo: true, hold: 300 });
+    if (c.billObj) { c.billObj.destroy(); c.billObj = null; }
+    const change = c.bill - c.total;
+    if (change <= 0) { this.pos.say(`收 $${c.bill}，剛好`); this.completePayment(c); return; }
+    this.pos.say(`收 $${c.bill}，找 $${change}\n→ 點零錢交給客人`);
+    c.changeObj = this.add.container(OX[COUNTER] + 330, 298, [
+      this.add.rectangle(0, 0, 76, 28, 0xf2d675).setStrokeStyle(2, 0x6b5a1a),
+      this.add.text(0, 0, `找 $${change}`, { fontFamily: FONT, fontSize: '13px', color: '#111', fontStyle: 'bold' }).setOrigin(0.5)]).setSize(80, 32).setInteractive({ useHandCursor: true });
+    c.changeObj.on('pointerdown', () => this.giveChange(c));
+  },
+
+  // 現金第 2 步：點零錢交給客人 → 付款完成
+  giveChange(c) {
+    if (this.front() !== c || c.stage !== 'paying' || !c.changeObj) return;
+    Sfx.coin(); c.changeObj.destroy(); c.changeObj = null;
+    this.completePayment(c);
+  },
+
+  // 鍵盤 [C]：收錢，再按一次把找零給他
+  cashKey() {
+    const c = this.front(); if (!c || c.stage !== 'paying' || c.pay !== 'cash') return;
+    if (!c.cashTaken) this.takeCash(c); else this.giveChange(c);
+  },
+
+  // 信用卡：按一下，客人自己感應
+  posCard() {
+    const c = this.front(); if (!c || c.stage !== 'paying') return;
+    if (c.pay !== 'card') return this.oops(c, c.pay === 'mobile' ? '我是要用手機付啦' : '我是給你現金耶');
+    if (c.cardTapping) return;
+    c.cardTapping = true; Sfx.tap(); this.pos.say('請感應…');
+    this.tweens.add({ targets: c.card, x: -20, y: 20, duration: 250, yoyo: true });
+    this.time.delayedCall(650, () => { if (c.stage === 'paying') { Sfx.beep(); c.card.setVisible(false); this.completePayment(c); } });
   },
 
   scanPhone(c) {
-    if (c.stage !== 'paying' || c.chosen !== 'mobile') return;
+    if (c.stage !== 'paying' || c.pay !== 'mobile') return;
     Sfx.beep(); c.payPhone.setVisible(false);
     this.completePayment(c);
   },
-  scanPhoneKey() { const c = this.front(); if (c) this.scanPhone(c); },
+  scanPhoneKey() { const c = this.front(); if (c) { if (c.hasCarrier && !this.pos.carrier && c.stage === 'paying') return; this.scanPhone(c); } },
 
   completePayment(c) {
     this.sales += c.total; Sfx.cash();
     this.float(`+$${c.total}`, 700, 290, '#9be29b');
     this.calmQueue(c);
+    this.hideRequest(c);
     // 要做的東西送到後櫃「待處理」
     for (const l of this.pos.lines) {
       if (l.coffee) { this.tray.push({ kind: 'coffee', food: l.n, owner: c }); c.jobs++; }
       if (l.micro) { this.tray.push({ kind: 'micro', food: l.n, owner: c }); c.jobs++; }
     }
-    if (c.jobs) this.pos.say(`付款完成・${c.jobs} 份要去後櫃做`);
-    else this.pos.say('付款完成');
+    this.pos.say(c.jobs ? `付款完成・${c.jobs} 份要去後櫃做` : '付款完成');
     if (c.key === 'karen' && c.pay === 'cash' && Math.random() < 0.6) {
       c.stage = 'dispute'; this.pos.setMode('dispute');
       this.time.delayedCall(600, () => { if (c.stage === 'dispute') this.say(c, '我明明給你一千！', 4000); });
@@ -334,7 +365,15 @@ const Counter = {
     const c = this.front();
     let placed = false;
     for (const h of this.hand) {
-      if (h.kind === 'food') { if (this.waiting.includes(h.owner)) this.deliverJob(h.owner); continue; }
+      if (h.kind === 'food') {
+        if (!this.waiting.includes(h.owner)) continue;
+        if (h.want && h.food !== h.want) { // 咖啡做錯口味：客人退回，要重做
+          this.oops(h.owner, `我點的是${h.want}耶`, 5);
+          this.tray.push({ kind: 'coffee', food: h.want, owner: h.owner });
+          continue;
+        }
+        this.deliverJob(h.owner); continue;
+      }
       if (!c || !['items', 'parcel'].includes(c.stage)) { keep.push(h); continue; }
       if (h.kind === 'cig') c.items.push({ n: `${h.num} 號菸`, p: CIG_PRICE, kind: 'cig', num: h.num });
       else c.items.push({ n: `包裹…${h.code}`, p: 0, kind: 'parcel', code: h.code, slot: h.slot });

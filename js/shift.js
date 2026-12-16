@@ -48,7 +48,7 @@ class ShiftScene extends Phaser.Scene {
     this.ratingText = this.fixed(this.add.text(W - 16, 10, '', st).setOrigin(1, 0)).setDepth(41);
     this.viewText = this.fixed(this.add.text(60, 48, '', { fontFamily: FONT, fontSize: '15px', color: '#1d1d1d', backgroundColor: '#f2c14e', padding: { x: 6, y: 3 } })).setDepth(41);
     this.handText = this.fixed(this.add.text(120, 48, '', { fontFamily: FONT, fontSize: '15px', color: '#1d1d1d', backgroundColor: '#f6e7a8', padding: { x: 6, y: 3 } })).setDepth(41);
-    this.counterInfo = this.fixed(this.add.text(W - 150, 48, '', { fontFamily: FONT, fontSize: '15px', color: '#ffffff', backgroundColor: '#3d4f46', padding: { x: 6, y: 3 } }).setOrigin(1, 0)).setDepth(41);
+    this.counterInfo = this.fixed(this.add.text(W - 20, 82, '', { fontFamily: FONT, fontSize: '15px', color: '#ffffff', backgroundColor: '#3d4f46', padding: { x: 6, y: 3 } }).setOrigin(1, 0)).setDepth(41);
     if (this.practice) this.btnEnd = this.fixed(makeButton(this, W - 76, 62, 116, 30, '下班結算', () => this.endShift(), 0xf2b8b8, 14)).setDepth(41);
     this.arrowL = this.fixed(makeButton(this, 24, 190, 40, 110, '◀', () => this.turn(-1), 0xf2c14e, 22)).setDepth(41);
     this.arrowR = this.fixed(makeButton(this, W - 24, 190, 40, 110, '▶', () => this.turn(1), 0xf2c14e, 22)).setDepth(41);
@@ -88,16 +88,17 @@ class ShiftScene extends Phaser.Scene {
       Space: () => { if (!this.posBusy()) this.scanNext(); },
       KeyW: () => this.scanCarrierKey(),
       KeyQ: () => P.press('main', 0), KeyE: () => P.press('main', 1), KeyX: () => P.press('main', 2),
-      KeyT: () => P.press('main', 3), KeyA: () => P.press('main', 4),
+      KeyA: () => P.press('main', 3),
       KeyY: () => P.press('micro', 0), KeyN: () => P.press('micro', 1),
-      KeyC: () => P.press('pay', 0), KeyS: () => { if (P.press('pay', 1)) this.scanPhoneKey(); },
+      KeyC: () => this.cashKey(), KeyS: () => this.scanPhoneKey(), KeyV: () => P.press('pay', 0),
       KeyJ: () => P.press('dispute', 0), KeyK: () => P.press('dispute', 1),
       KeyG: () => this.giveReceiptKey(), KeyB: () => this.trashReceipt(true),
       Backspace: () => { P.typed = ''; P.refresh(); },
       Escape: () => { if (P.mode === 'pay') this.posPayBack(); else if (P.mode === 'coffee' || P.mode === 'parcel') P.setMode('main'); else if (this.btnEnd) this.btnEnd.press(); },
     };
     const perView = [
-      { KeyD: () => this.btnMicro.press(), KeyF: () => this.btnCoffee.press(),
+      { KeyD: () => this.btnMicro.press(),
+        KeyZ: () => this.coffeeBtns[0].press(), KeyX: () => this.coffeeBtns[1].press(), KeyC: () => this.coffeeBtns[2].press(), KeyV: () => this.coffeeBtns[3].press(),
         KeyE: () => this.takeFromMachine('micro'), KeyR: () => this.takeFromMachine('coffee'),
         Backspace: () => { this.typed = ''; this.refreshUI(); }, Escape: () => { if (this.btnEnd) this.btnEnd.press(); } },
       counterKeys,
@@ -167,7 +168,8 @@ class ShiftScene extends Phaser.Scene {
       const r = h ? h.patience / h.maxPatience : 1;
       const mood = !h ? '沒人' : r > 0.5 ? '還好' : r > 0.25 ? '有點急' : '快生氣了！';
       const ready = this.waiting.filter(w => this.orderStatus(w).ready).length;
-      this.counterInfo.setText(`櫃台：${this.queue.length} 人排隊・前面的人${mood}${this.waiting.length ? `・等候 ${this.waiting.length} 人` : ''}${ready ? `（${ready} 份待交）` : ''}`)
+      const want = h && h.req ? `・要：${this.requestText(h)}` : '';
+      this.counterInfo.setText(`櫃台：${this.queue.length} 人・前面的人${mood}${want}${this.waiting.length ? `・等候 ${this.waiting.length} 人` : ''}${ready ? `（${ready} 份待交）` : ''}`)
         .setBackgroundColor(h && r <= 0.25 ? '#b23b3b' : '#3d4f46').setVisible(true);
     } else this.counterInfo.setVisible(false);
 
