@@ -168,7 +168,7 @@ const Counter = {
     this.hideRequest(c);
     this.pos.add({ n: `取件…${it.code}`, p: 0 });
     this.pos.say('已付款，取件完成');
-    this.calmQueue(c); this.scoreCombo(c); this.served++;
+    this.calmQueue(c); this.recordService(c); this.served++;
     this.say(c, '謝啦', 1000);
     this.time.delayedCall(500, () => { if (c.stage === 'resolving') this.leave(c); });
     c.stage = 'resolving';
@@ -280,14 +280,14 @@ const Counter = {
       this.renderItems(c); this.pos.say('未成年，不能賣菸酒 ✓');
       this.float('拒賣成功', 700, 290, '#9be29b');
       this.pos.setMode('main');
-      if (!c.items.length) { this.say(c, c.t.angry, 1200); this.scoreCombo(c); this.served++; c.stage = 'resolving'; this.time.delayedCall(800, () => this.leave(c)); }
+      if (!c.items.length) { this.say(c, c.t.angry, 1200); this.recordService(c); this.served++; c.stage = 'resolving'; this.time.delayedCall(800, () => this.leave(c)); }
       else this.say(c, '哼…那其他的結帳', 1500);
       return;
     }
     // 賣
     if (c.age < 18) {
-      this.lost += MINOR_FINE; c.mistake = true; this.changeRating(-1); Sfx.bad();
-      this.float(`賣菸酒給未成年！罰 $${MINOR_FINE}`, 600, 260, '#ff8a8a');
+      this.fines += MINOR_FINE; c.mistake = true; this.changeRating(-1); Sfx.bad();
+      this.float(`賣菸酒給未成年！罰 $${MINOR_FINE}（從薪水扣）`, 600, 260, '#ff8a8a');
       if (this.view === COUNTER) this.cameras.main.shake(150, 0.005);
     }
     this.agePass(c);
@@ -435,7 +435,7 @@ const Counter = {
 
   posDispute(giveIn) {
     const c = this.front(); if (!c || c.stage !== 'dispute') return;
-    if (giveIn) { this.lost += 500; this.float('-$500', 700, 290, '#ff8a8a'); Sfx.bad(); this.say(c, '這還差不多'); }
+    if (giveIn) { this.shortage += 500; this.float('收銀短少 $500（從薪水扣）', 600, 290, '#ff8a8a'); Sfx.bad(); this.say(c, '這還差不多'); }
     else this.say(c, '哼，算你記性好');
     c.stage = 'resolving'; this.pos.setMode('main');
     this.time.delayedCall(700, () => this.toReceipt(c));
@@ -511,19 +511,6 @@ const Counter = {
     this.refreshUI();
   },
 
-  // 連擊：每位完全沒失誤的客人 +1，失誤就歸零；3 連擊起有小費
-  scoreCombo(c) {
-    if (c.mistake) {
-      if (this.combo >= 3) this.float('連擊中斷', W - 260, 52, '#ff8a8a');
-      this.combo = 0; return;
-    }
-    this.combo++; this.bestCombo = Math.max(this.bestCombo, this.combo);
-    if (this.combo >= 3) {
-      const tip = 5 * Math.min(this.combo - 2, 6);
-      this.tips += tip; this.sales += tip;
-      this.float(`${this.combo} 連擊！小費 +$${tip}`, 600, 260, '#f2c14e');
-      Sfx.combo(this.combo);
-      this.tweens.add({ targets: this.comboText, scale: 1.3, duration: 120, yoyo: true });
-    }
-  },
+  // 記錄這位客人有沒有順利服務完（完全沒失誤）。只用來寫在薪資單上，不影響薪水
+  recordService(c) { if (!c.mistake) this.smooth++; },
 };

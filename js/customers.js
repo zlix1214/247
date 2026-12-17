@@ -158,7 +158,7 @@ const Customers = {
   // 服務完成：有咖啡／便當要做的，去等候區；其他人離開
   finish(c) {
     this.hideRequest(c);
-    this.scoreCombo(c);
+    this.recordService(c);
     if (c.jobs > 0) {
       c.stage = 'waitPrep'; c.patience = c.maxPatience; this.paintBar(c);
       c.timerText.setText('等待中').setBackgroundColor('#ffffff').setVisible(true);
@@ -183,8 +183,6 @@ const Customers = {
 
   angry(c) {
     this.angryCount++; this.changeRating(-0.5); Sfx.bad();
-    if (this.combo >= 3) this.float('連擊中斷', W - 260, 52, '#ff8a8a');
-    this.combo = 0;
     c.timerText.setVisible(false); c.payPhone.setVisible(false); c.card.setVisible(false);
     this.hideRequest(c); this.clearPayObjects(c);
     this.say(c, c.t.angry, 1500);

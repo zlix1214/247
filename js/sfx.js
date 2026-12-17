@@ -21,7 +21,6 @@ const Sfx = {
   pickup() { this.tone(660, 0.05, 'sine', 0.05); },
   trash() { this.tone(220, 0.1, 'triangle', 0.06); this.tone(160, 0.12, 'triangle', 0.05, 0.06); },
   swoosh() { this.tone(500, 0.08, 'sine', 0.03); this.tone(700, 0.08, 'sine', 0.03, 0.04); },
-  combo(n) { for (let i = 0; i < 3; i++) this.tone(880 + n * 40 + i * 220, 0.08, 'triangle', 0.06, i * 0.06); },
   babble(pitch = 1) { // 小小兵式的嘰哩咕嚕
     const n = randInt(3, 6);
     for (let i = 0; i < n; i++) this.tone(rand(380, 720) * pitch, 0.06, 'square', 0.035, i * 0.07);
