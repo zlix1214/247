@@ -4,11 +4,17 @@
 class ShiftScene extends Phaser.Scene {
   constructor() { super('shift'); }
 
-  init(data) { this.practice = !!(data && data.practice); }
+  init(data) {
+    this.practice = !!(data && data.practice);
+    if (!this.practice && !career) career = Career.fresh(); // 保險：沒經過標題畫面就直接開始
+  }
 
   create() {
-    this.elapsed = 0; this.sales = 0; this.tips = 0; this.rating = 5; this.served = 0; this.angryCount = 0; this.lost = 0;
-    this.combo = 0; this.bestCombo = 0; this.trashed = 0;
+    this.elapsed = 0; this.sales = 0; this.rating = 5; this.served = 0; this.angryCount = 0; this.trashed = 0;
+    this.smooth = 0;     // 順利服務（完全沒失誤）的客人數
+    this.shortage = 0;   // 收銀短少（被奧客凹走的錢），下班從薪水扣
+    this.fines = 0;      // 罰款（賣菸酒給未成年），下班從薪水扣
+    this.day = this.practice ? 0 : career.day;
     this.queue = [];     // 排隊中（第一位站在櫃台前）
     this.waiting = [];   // 等候區：等咖啡／便當的人
     this.itemBoxes = []; this.running = true;
@@ -42,8 +48,7 @@ class ShiftScene extends Phaser.Scene {
     this.fixed(this.add.rectangle(W / 2, 20, W, 40, 0x1d2a24)).setDepth(40);
     const st = { fontFamily: FONT, fontSize: '17px', color: '#f3f1e8' };
     this.clockText = this.fixed(this.add.text(16, 10, '', st)).setDepth(41);
-    this.salesText = this.fixed(this.add.text(W / 2 - 40, 10, '', st).setOrigin(0.5, 0)).setDepth(41);
-    this.comboText = this.fixed(this.add.text(W - 200, 10, '', { ...st, color: '#f2c14e' }).setOrigin(1, 0)).setDepth(41);
+    this.servedText = this.fixed(this.add.text(W / 2 - 40, 10, '', st).setOrigin(0.5, 0)).setDepth(41);
     this.ratingText = this.fixed(this.add.text(W - 16, 10, '', st).setOrigin(1, 0)).setDepth(41);
     this.viewText = this.fixed(this.add.text(60, 48, '', { fontFamily: FONT, fontSize: '15px', color: '#1d1d1d', backgroundColor: '#f2c14e', padding: { x: 6, y: 3 } })).setDepth(41);
     this.counterInfo = this.fixed(this.add.text(W - 20, 82, '', { fontFamily: FONT, fontSize: '15px', color: '#ffffff', backgroundColor: '#3d4f46', padding: { x: 6, y: 3 } }).setOrigin(1, 0)).setDepth(41);
@@ -149,11 +154,10 @@ class ShiftScene extends Phaser.Scene {
       this.clockText.setText(`練習模式  ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
     } else {
       const mins = Math.floor(this.elapsed / DAY_SECONDS * 480);
-      this.clockText.setText(`第 1 天  ${String(7 + Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`);
+      this.clockText.setText(`第 ${this.day} 天  ${String(7 + Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`);
     }
-    this.salesText.setText(`營業額 $${this.sales - this.lost} / 目標 $${TARGET_SALES}`);
-    this.comboText.setText(this.combo >= 2 ? `${this.combo} 連擊` : '');
-    this.ratingText.setText(`評價 ${this.rating.toFixed(1)} ★`);
+    this.servedText.setText(`今天服務了 ${this.served} 位客人`);
+    this.ratingText.setText(`表現 ${this.rating.toFixed(1)} ★`);
 
     this.viewText.setText(VIEWS[this.view]);
     this.arrowL.setVisible(this.view > 0); this.arrowLText.setText(this.view > 0 ? VIEWS[this.view - 1] : '');
@@ -175,32 +179,61 @@ class ShiftScene extends Phaser.Scene {
     this.refreshParcel();
   }
 
+  // 今天的薪資單：時薪 × 工時 − 收銀短少 − 罰款（最少領 0 元）
+  paySlip() {
+    const base = HOURLY_WAGE * SHIFT_HOURS;
+    return {
+      base, shortage: this.shortage, fines: this.fines,
+      pay: Math.max(0, base - this.shortage - this.fines),
+      served: this.served, smooth: this.smooth, angry: this.angryCount, rating: this.rating, sales: this.sales,
+    };
+  }
+
   endShift() {
     if (!this.running) return;
     this.running = false;
     this.tweens.killAll();
     this.cancelDrag();
-    const net = this.sales - this.lost;
-    const pass = net >= TARGET_SALES;
+    const slip = this.paySlip();
+    let saved = true, before = 0;
+    if (!this.practice) { before = career.money; Career.applyPay(career, slip); saved = Save.write(career); }
+
     const f = o => this.fixed(o);
     f(this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.72).setInteractive().setDepth(60));
-    f(this.add.rectangle(W / 2, H / 2, 520, 450, 0xf3f1e8).setStrokeStyle(4, 0x1d2a24).setDepth(61));
-    const title = this.practice ? '練習結束' : pass ? '下班！達成目標' : '下班…沒達到目標';
-    f(this.add.text(W / 2, 92, title, { fontFamily: FONT, fontSize: '30px', color: this.practice || pass ? '#2f7d4a' : '#b23b3b', fontStyle: 'bold' }).setOrigin(0.5).setDepth(62));
-    const s = Math.floor(this.elapsed);
-    const stats = [
-      `營業額  $${net}${this.practice ? `（練習 ${Math.floor(s / 60)} 分 ${s % 60} 秒）` : `（目標 $${TARGET_SALES}）`}`,
-      `其中小費  $${this.tips}`,
-      `被凹  $${this.lost}`,
-      `服務客人  ${this.served} 位`,
-      `生氣離開  ${this.angryCount} 位`,
-      `丟掉的發票  ${this.trashed} 張・檯面上還有 ${this.receipts.length} 張`,
-      `最高連擊  ${this.bestCombo}`,
-      `評價  ${this.rating.toFixed(1)} ★`,
+    f(this.add.rectangle(W / 2, H / 2, 560, 480, 0xf3f1e8).setStrokeStyle(4, 0x1d2a24).setDepth(61));
+    const title = this.practice ? '練習結束（不算薪水）' : `第 ${this.day} 天 下班！薪資單`;
+    f(this.add.text(W / 2, 62, title, { fontFamily: FONT, fontSize: '28px', color: '#2f7d4a', fontStyle: 'bold' }).setOrigin(0.5).setDepth(62));
+
+    // 左欄：項目；右欄：金額
+    const rows = [
+      [`時薪 $${HOURLY_WAGE} × ${SHIFT_HOURS} 小時`, `$${slip.base}`],
+      ['收銀短少（被凹）', slip.shortage ? `−$${slip.shortage}` : '$0'],
+      ['罰款（賣菸酒給未成年）', slip.fines ? `−$${slip.fines}` : '$0'],
+      ['實領', `$${slip.pay}`],
     ];
-    f(this.add.text(W / 2, 258, stats.join('\n'), { fontFamily: FONT, fontSize: '18px', color: '#1d1d1d', lineSpacing: 7, align: 'center' }).setOrigin(0.5).setDepth(62));
-    this.btnAgain = f(makeButton(this, W / 2 - 110, 440, 190, 50, '再一天 [Enter]', () => this.scene.restart({ practice: this.practice })).setDepth(62));
-    f(makeButton(this, W / 2 + 110, 440, 190, 50, '回標題', () => this.scene.start('boot'), 0xbfe3f2).setDepth(62));
+    rows.forEach(([a, b], i) => {
+      const y = 108 + i * 34, bold = i === rows.length - 1;
+      const st = { fontFamily: FONT, fontSize: bold ? '22px' : '18px', color: bold ? '#1d2a24' : '#333', fontStyle: bold ? 'bold' : 'normal' };
+      f(this.add.text(W / 2 - 230, y, a, st).setDepth(62));
+      f(this.add.text(W / 2 + 230, y, b, st).setOrigin(1, 0).setDepth(62));
+    });
+    f(this.add.rectangle(W / 2, 108 + 3 * 34 - 6, 460, 2, 0x1d2a24).setDepth(62));
+
+    const s = Math.floor(this.elapsed);
+    const notes = [
+      `服務客人 ${slip.served} 位（順利沒出錯 ${slip.smooth} 位）・生氣離開 ${slip.angry} 位`,
+      `今天表現 ${slip.rating.toFixed(1)} ★・店裡收了 $${slip.sales}`,
+      this.practice ? `練習時間 ${Math.floor(s / 60)} 分 ${s % 60} 秒` : `存款 $${before} → $${career.money}`,
+    ];
+    if (!this.practice && !saved) notes.push('（這個視窗不能存檔：關掉網頁進度會不見）');
+    f(this.add.text(W / 2, 330, notes.join('\n'), { fontFamily: FONT, fontSize: '16px', color: '#1d1d1d', lineSpacing: 8, align: 'center' }).setOrigin(0.5).setDepth(62));
+
+    if (this.practice) {
+      this.btnAgain = f(makeButton(this, W / 2 - 110, 452, 190, 50, '再練一次 [Enter]', () => this.scene.restart({ practice: true })).setDepth(62));
+      f(makeButton(this, W / 2 + 110, 452, 190, 50, '回標題', () => this.scene.start('boot'), 0xbfe3f2).setDepth(62));
+    } else {
+      this.btnAgain = f(makeButton(this, W / 2, 452, 260, 54, '下班回家 → [Enter]', () => this.scene.start('home'), 0xf2c14e, 18).setDepth(62));
+    }
   }
 }
 

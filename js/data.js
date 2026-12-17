@@ -5,7 +5,8 @@ const W = 960, H = 540;
 const FONT = '"Noto Sans TC","Microsoft JhengHei","PingFang TC","WenQuanYi Zen Hei",sans-serif';
 
 const DAY_SECONDS = 480;     // 一天的長度（真實秒數），畫面時鐘 07:00 → 15:00
-const TARGET_SALES = 1800;   // 營業額目標
+const HOURLY_WAGE = 196;     // 時薪（2026 年台灣基本時薪）
+const SHIFT_HOURS = 8;       // 一班幾小時（畫面時鐘 07:00 → 15:00）
 const MAX_QUEUE = 4;         // 排隊上限
 const RECEIPT_WAIT = 7;      // 付完錢後，客人等發票幾秒
 
@@ -33,6 +34,14 @@ const BAG_PRICE = 2;         // 購物袋
 const HAND_SLOTS = 3;        // 手上能拿幾樣（之後可以當升級項目）
 const PARCEL_COD = 0.5;      // 包裹是「取貨付款」的機率（其餘是已付款）
 const MINOR_FINE = 300;      // 賣菸酒給未成年的罰款
+
+// 下班後的商店：id 不能改（存檔用 id 記你買過什麼），名字和價錢可以隨便調
+// 一天薪水大約 $1,568，價錢用「要上幾天班」來想
+const SHOP_ITEMS = [
+  { id: 'helmet',  name: '安全帽',     price: 1200,  color: 0xe05555, note: '騎車必備，先買這個' },
+  { id: 'earbuds', name: '藍牙耳機',   price: 2500,  color: 0x7b8794, note: '通勤聽音樂' },
+  { id: 'scooter', name: '二手機車',   price: 12000, color: 0x4a90d9, note: '不用再搭公車上班了' },
+];
 
 // 客人種類
 // patience：在櫃台能等幾秒；items：零食件數範圍；meal／coffee：買便當／點咖啡的機率；micro：便當要微波的機率
